@@ -542,6 +542,7 @@ function renderQuoteResult(d, req) {
     <button class="btn btn-outline" onclick="downloadDeepBom()">⬇ Deep BOM (.xlsx)</button>
     <button class="btn btn-outline" onclick="open3DLayout()">🏗️ 3D Layout</button>
     <button class="btn btn-outline" onclick="openConveyorDrawing()">📐 BC Drawings</button>
+    <button class="btn btn-outline" onclick="openPFD()">📊 Process Flow Diagram</button>
   </div>
 
   <!-- Tabs -->
@@ -655,6 +656,12 @@ function openConveyorDrawing() {
   const p = lastQuoteReq;
   const q = `tph=${p.tph}&stages=${p.stages}`;
   window.open(`/conveyor-drawing?${q}`, '_blank');
+}
+
+function openPFD() {
+  if (!lastQuoteReq) { alert('Generate a quote first, then click Process Flow Diagram.'); return; }
+  const p = lastQuoteReq;
+  window.open(`/pfd/${p.tph}/${p.stages}?material=${encodeURIComponent(p.material||'Granite')}`, '_blank');
 }
 
 let _bomLoaded = false;
