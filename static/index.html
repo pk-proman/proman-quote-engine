@@ -186,8 +186,12 @@
               </select>
             </div>
           </div>
-          <div class="form-row"><label>Output Products (one per line)</label>
-            <textarea id="f-products" rows="4" placeholder="GSB&#10;-40+20mm&#10;-20+10mm&#10;-10+6mm&#10;0-4.75mm"></textarea>
+          <div class="form-row">
+            <label>Output Products (one per line)
+              <span id="product-hint" style="font-weight:400;color:var(--muted);font-size:10.5px;margin-left:6px"></span>
+            </label>
+            <textarea id="f-products" rows="4" placeholder="GSB&#10;-40+20mm&#10;-20+10mm&#10;-10+6mm&#10;0-4.75mm"
+              oninput="updateProductHint()"></textarea>
           </div>
           <div class="form-check">
             <input type="checkbox" id="f-mobile">
@@ -353,6 +357,20 @@ async function runTriage() {
   document.getElementById('triage-result').innerHTML = html;
 }
 
+function updateProductHint() {
+  const lines = document.getElementById('f-products').value.trim().split('\n').filter(s => s.trim());
+  const n = lines.length;
+  const hint = document.getElementById('product-hint');
+  if (!hint) return;
+  if (n === 0) { hint.textContent = ''; return; }
+  const decks = n <= 3 ? '3-deck screen' : '4-deck screen';
+  const convs = n;
+  hint.textContent = `${n} product${n>1?'s':''} → ${decks}, ${convs} product conveyors`;
+  hint.style.color = n >= 6 ? '#f97316' : '#6ee7b7';
+}
+// Initialise hint on page load
+document.addEventListener('DOMContentLoaded', updateProductHint);
+
 function _num(id) {
   const v = parseFloat(document.getElementById(id)?.value);
   return isNaN(v) ? null : v;
@@ -465,6 +483,16 @@ function renderQuoteResult(d, req) {
   let warnHtml = '';
   if (d.warnings?.length) {
     warnHtml = d.warnings.map(w => `<div class="warning"><i class="warning-icon">⚠️</i> ${w}</div>`).join('');
+  }
+  // TPH bracket callout — tells user which equipment tier they're in
+  if (d.tph_bracket?.note) {
+    const b = d.tph_bracket;
+    const nextNote = b.next_threshold
+      ? `<span style="color:var(--muted)"> · Next tier at ${b.next_threshold + 1} TPH</span>`
+      : `<span style="color:var(--muted)"> · Highest standard tier</span>`;
+    warnHtml = `<div style="background:#1e3a5f;border-left:3px solid #3b82f6;padding:7px 12px;border-radius:4px;margin-bottom:6px;font-size:11.5px;color:#93c5fd">
+      ℹ️ <strong>TPH Bracket ${b.range_low}–${b.range_high} TPH</strong> — Jaw ${b.jaw_model} selected${nextNote}
+    </div>` + warnHtml;
   }
 
   // Sub A table

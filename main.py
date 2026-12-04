@@ -203,7 +203,35 @@ def _quotation_to_dict(q: Quotation) -> dict:
             "total_hp":         q.total_hp(),
         },
         "warnings": q.warnings,
+        # TPH bracket info — tells UI which equipment tier was used and when price steps up
+        "tph_bracket": _tph_bracket_info(spec.tph, spec.stages),
     }
+
+
+def _tph_bracket_info(tph: int, stages: int) -> dict:
+    """
+    Returns the active equipment bracket and next threshold, so the UI can
+    tell the user 'you're in the 131–260 TPH bracket; price steps up at 261 TPH'.
+    """
+    # Jaw brackets (dominant equipment cost driver)
+    jaw_bands = [(130, "36×24\""), (260, "42×30\""), (600, "50×40\"")]
+    cone_bands = [(100, "3506"), (150, "3508"), (180, "3510"), (260, "4510"), (500, "5010"), (750, "5010+")]
+    for i, (limit, model) in enumerate(jaw_bands):
+        if tph <= limit:
+            prev_limit = jaw_bands[i-1][0] if i > 0 else 0
+            next_limit = jaw_bands[i+1][0] if i < len(jaw_bands)-1 else None
+            return {
+                "jaw_model": model,
+                "range_low":  prev_limit + 1,
+                "range_high": limit,
+                "next_threshold": next_limit,
+                "note": (
+                    f"At {tph} TPH you're in the {prev_limit+1}–{limit} TPH band "
+                    f"(Jaw {model}). "
+                    + (f"Equipment tier steps up at {next_limit+1} TPH." if next_limit else "This is the top tier.")
+                ),
+            }
+    return {"note": "TPH out of standard range — engineering quote required."}
 
 
 def _make_spec(r: QuoteRequest) -> PlantSpec:

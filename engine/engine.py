@@ -411,8 +411,8 @@ def _calc_structural(spec: PlantSpec) -> tuple:
                                  n_columns=scr_cols * scr_qty)
     s_total += s; p_total += p
 
-    # Screen chutes (multi-product discharge)
-    n_products = max(4, len(spec.products))
+    # Screen chutes (multi-product discharge) — use actual product count, min 2
+    n_products = max(2, len(spec.products)) if spec.products else 4
     p_total += (n_products * 1.2 * scr_area * _CHUTE_KG_M2) / 1000 * 0.15
 
     # ── Conveyor support trestles ─────────────────────────────────────────────
@@ -521,7 +521,8 @@ def _build_conveyors_2stage(spec: PlantSpec) -> List[ConveyorSpec]:
                                   _conveyor_hp(mw, l_ovr), "oversize_return")); bc += 1
 
     # Product stackers: one per product fraction
-    n_products = max(4, len(spec.products))
+    # Use actual product count (min 2 for a real plant, default 4 when unspecified)
+    n_products = max(2, len(spec.products)) if spec.products else 4
     l_prod = max(15.0, d_scr_stock / n_products * 1.1)
     for i in range(n_products):
         conveyors.append(ConveyorSpec(f"BC-{bc:02d}", pw, l_prod,
@@ -606,7 +607,8 @@ def _build_conveyors_3stage(spec: PlantSpec) -> List[ConveyorSpec]:
                                   "vgf_fines")); bc += 1
 
     # Product stackers (one per product fraction)
-    n_products = max(5, len(spec.products))
+    # 3-stage default is 5 products (GSB + 4 sizes); use actual count when specified
+    n_products = max(2, len(spec.products)) if spec.products else 5
     l_prod = max(15.0, d_sc2stk / n_products * 1.1)
     for i in range(n_products):
         conveyors.append(ConveyorSpec(f"BC-{bc:02d}", pw, l_prod,
@@ -670,7 +672,19 @@ def build_quotation(spec: PlantSpec) -> Quotation:
     vsi_key  = spec.vsi_model  or _select_vsi(spec.tph)
     mvf_key  = _select_mvf(spec.tph)
     pre_screen_key  = _select_screen_pre(spec.tph)
-    main_screen_key = _select_screen_primary(spec.tph, decks=4)
+
+    # Screen deck count driven by number of output products:
+    #   ≤3 products → 3-deck screen (saves ~₹5L vs 4-deck)
+    #   4+ products → 4-deck screen (standard for most plants)
+    #   6+ products → warn: may need twin screens, raise to 4-deck
+    n_products_actual = len(spec.products) if spec.products else 4
+    if n_products_actual >= 6:
+        q.warnings.append(
+            f"{n_products_actual} output products specified — consider twin final screens "
+            f"or a 2-deck secondary screen for complete separation. Using 4-deck for now."
+        )
+    screen_decks = 3 if n_products_actual <= 3 else 4
+    main_screen_key = _select_screen_primary(spec.tph, decks=screen_decks)
 
     # ------------------------------------------------------------------
     # Sub A — Main Mechanical Equipment
