@@ -643,13 +643,15 @@ async function downloadStandaloneDocx() {
   const a = document.createElement('a'); a.href=url; a.download='StandaloneOffer.docx';
   a.click();
 }
-
 function open3DLayout() {
-  if (!lastQuoteReq) { alert('Generate a quote first, then click 3D Layout.'); return; }
-  const p = lastQuoteReq;
-  const q = `tph=${p.tph}&stages=${p.stages}&material=${encodeURIComponent(p.material||'Granite')}`;
-  window.open(`/layout3d?${q}`, '_blank');
+  window.open('/static/proman_plant_layout.png', '_blank');
 }
+//function open3DLayout() {
+//  if (!lastQuoteReq) { alert('Generate a quote first, then click 3D Layout.'); return; }
+//  const p = lastQuoteReq;
+//  const q = `tph=${p.tph}&stages=${p.stages}&material=${encodeURIComponent(p.material||'Granite')}`;
+//  window.open(`/layout3d?${q}`, '_blank');
+//}
 
 function openConveyorDrawing() {
   if (!lastQuoteReq) { alert('Generate a quote first, then click BC Drawings.'); return; }
