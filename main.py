@@ -78,6 +78,9 @@ class QuoteRequest(BaseModel):
     feed_size_mm: int = 650
     material: str = "Granite/Basalt"
     products: List[str] = []
+    products_stage1: List[str] = []
+    products_stage2: List[str] = []
+    products_stage3: List[str] = []
     mobile: bool = False
     wsg_size: Optional[str] = None
     wsg_config: str = "bare"
@@ -246,6 +249,9 @@ def _make_spec(r: QuoteRequest) -> PlantSpec:
         feed_size_mm    = r.feed_size_mm,
         material        = r.material,
         products        = r.products,
+        stage_products_1 = r.products_stage1,
+        stage_products_2 = r.products_stage2,
+        stage_products_3 = r.products_stage3,
         mobile          = r.mobile,
         wsg_size        = r.wsg_size,
         wsg_config      = r.wsg_config,
@@ -1030,6 +1036,9 @@ class PlantModelRequest(BaseModel):
     stages: int = 2
     material: str = "Granite"
     products: List[str] = []
+    products_stage1: List[str] = []
+    products_stage2: List[str] = []
+    products_stage3: List[str] = []
     wsg_size: Optional[str] = None
     dust_suppression: bool = True
     client_name: Optional[str] = None
@@ -1056,6 +1065,7 @@ def _plant_model_from_req(r: PlantModelRequest) -> dict:
         spacings=dict(jaw_to_cone=r.spacing_jaw_to_cone, cone_to_vsi=r.spacing_cone_to_vsi,
                       vsi_to_screen=r.spacing_vsi_to_screen, screen_to_stock=r.spacing_screen_to_stock),
         options=dict(dust_suppression=r.dust_suppression, wsg=bool(r.wsg_size)),
+        stage_outputs={1: r.products_stage1, 2: r.products_stage2, 3: r.products_stage3},
     )
     m["params"]["client_name"] = r.client_name or ""
     m["params"]["ref_no"] = r.ref_no or ""

@@ -286,6 +286,10 @@ def _belt_rows(m):
     return [[b["id"], _fit(b["purpose"], 90, 2.8), f"{b['frm']}→{b['to']}", b["length_m"], b["lift_m"], b["incline_deg"], b["width_mm"], b["speed_mps"], b["capacity_tph"], b["drive_kw"], b["carry_idlers"], b["return_idlers"], b["belt_len_m"]] for b in m["belts"]]
 
 
+def _stage_rows(m):
+    return [[f"S{r['stage']}" if r['stage'] else "F", _fit(r["name"], 60, 2.8), _fit(r["source"], 48, 2.8), r["size"], _fit(r["use"], 70, 2.8), r["flow_tph"], r["share_pct"], r["belt"], r["pile"]] for r in m.get("stage_outputs", [])]
+
+
 def _struct_rows(m):
     rows = []
     for s in m["structures"]:
@@ -316,6 +320,11 @@ def build_sheets(m: dict) -> list:
     sheets += _paged_tables(m, "Belt conveyor schedule",
         [(14, "start"), (92, "start"), (36, "start"), (16, "end"), (14, "end"), (16, "end"), (16, "end"), (14, "end"), (16, "end"), (14, "end"), (16, "end"), (16, "end"), (20, "end")],
         ["No.", "Service", "From → To", "Len m", "Lift m", "Incl °", "Width", "m/s", "t/h", "kW", "Carry", "Return", "Belt m"], _belt_rows(m))
+    if m.get("stage_outputs"):
+        sheets += _paged_tables(m, "Stage-wise output schedule",
+            [(14, "start"), (62, "start"), (50, "start"), (30, "start"), (72, "start"), (18, "end"), (16, "end"), (18, "start"), (18, "start")],
+            ["Stage", "Product", "Source", "Size", "Typical use", "t/h", "% feed", "Belt", "Pile"], _stage_rows(m),
+            extra=lambda cv, y: cv.text(15, y + 8, "Indicative mass balance and product sizes (rules of thumb, closed-side-setting derived) — confirm with screen analysis / PROMAN process team.", 2.3, "STRUCT"))
     sheets += _paged_tables(m, "Structural schedule",
         [(95, "start"), (50, "start"), (50, "start"), (30, "end"), (30, "end"), (40, "end")],
         ["Item", "Type", "Size", "Level m", "Columns/legs", "Est. steel kg"], _struct_rows(m),
@@ -527,6 +536,9 @@ def build_xlsx(m: dict, path) -> str:
     for e in m["equipment"]: ws.append([e["tag"], e["label"], e["motor_qty"], e["motor_kw"], e["motor_hp"], e["motor_type"], e["starter"], e["motor_qty"] * e["motor_kw"]]); tot += e["motor_qty"] * e["motor_kw"]
     for b in m["belts"]: ws.append([b["id"], b["purpose"], 1, b["drive_kw"], round(b["drive_kw"] * 1.341), "SCIM IP55 + gearbox", "DOL" if b["drive_kw"] <= 15 else "Soft-start", b["drive_kw"]]); tot += b["drive_kw"]
     ws.append([]); ws.append(["", "TOTAL CONNECTED LOAD (kW)", "", "", "", "", "", tot]); ws.append(["", "MCC / transformer (kVA)", "", "", "", "", "", s["mcc_kva"]]); ws.column_dimensions["B"].width = 55
+    ws = wb.create_sheet("Stage outputs"); hdr(ws, 1, ["Stage", "Product", "Source", "Size", "Use", "Flow (t/h)", "% of feed", "Belt", "Pile"])
+    for r in m.get("stage_outputs", []): ws.append([r["stage"] or "Final", r["name"], r["source"], r["size"], r["use"], r["flow_tph"], r["share_pct"], r["belt"], r["pile"]])
+    for col, w in zip("ABCDEFGHI", (8, 30, 28, 16, 40, 12, 10, 10, 10)): ws.column_dimensions[col].width = w
     # stockpiles
     ws = wb.create_sheet("Stockpiles"); hdr(ws, 1, ["ID", "Product", "Height (m)", "Base radius (m)", "Volume (m³)", "Capacity (t)"])
     for q in m["stockpiles"]: ws.append([q["id"], q["label"], q["h"], q["r"], q["vol_m3"], q["cap_t"]])

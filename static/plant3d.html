@@ -298,7 +298,19 @@ function build_feeder(e) {
   motor(g, 0, H*.9, W/2 + .3, e.motor_kw*.5); shaking.push({ obj:g, amp:.002 });
   return g;
 }
-const BUILDERS = { HOPPER:build_hopper, VGF:build_vgf, JAW:build_jaw, CONE:build_cone, VSI:build_vsi, SCREEN:build_screen, BIN:build_bin, FEEDER:build_feeder };
+function build_diverter(e) {
+  const g = new THREE.Group(), L = e.L, W = e.W, H = e.H;
+  box(g, L, H*.6, W, M.steel, 0, H*.7, 0);
+  const f = new THREE.Mesh(new THREE.CylinderGeometry(1, .35, H*.4, 4, 1, true).rotateY(Math.PI/4), new THREE.MeshStandardMaterial({ color:0xd9a400, roughness:.5, metalness:.5, side:THREE.DoubleSide }));
+  f.scale.set(L*.707, 1, W*.707); f.position.y = H*.2; f.castShadow = true; g.add(f);
+  box(g, L*.7, .12, .12, M.red, 0, H*.45, 0); // flop-gate
+  box(g, L+.1, .1, W+.1, M.steelD, 0, H, 0);
+  for (const a of [-1,1]) for (const b of [-1,1]) box(g, .12, H*.6, .12, M.steelD, a*L*.45, H*.3, b*W*.45);
+  motor(g, 0, H*1.1, W/2 + .2, .55);
+  logoPlane(g, Math.min(L*.6, 1.6), 0, H*.75, W/2 + .02, 0);
+  return g;
+}
+const BUILDERS = { DIVERTER:build_diverter, HOPPER:build_hopper, VGF:build_vgf, JAW:build_jaw, CONE:build_cone, VSI:build_vsi, SCREEN:build_screen, BIN:build_bin, FEEDER:build_feeder };
 
 /* ---------------------------------------------------------- belts */
 function build_belt(b) {
@@ -527,8 +539,8 @@ function select(id, fly) {
   const m = MODEL, eq = m.equipment.find(e => e.id === id), bl = m.belts.find(b => b.id === id), sp = m.stockpiles.find(s => s.id === id), sv = m.services.find(s => s.id === id), info = $('info');
   let html = '';
   if (eq) html = `<h2>${eq.tag} — ${eq.label}</h2><div class="m">${eq.model}</div><div class="kv">${fmtKV({ 'Size L×W×H': `${eq.L.toFixed(1)} × ${eq.W.toFixed(1)} × ${eq.H.toFixed(1)} m`, 'Base elevation': eq.elev + ' m', 'Weight': eq.weight_t + ' t', 'Motor': `${eq.motor_qty} × ${eq.motor_kw} kW (${eq.motor_hp} HP)`, 'Drive': eq.motor_type, 'Starter': eq.starter, 'Stage': eq.stage })}</div><div class="m" style="margin-top:8px">${eq.specs || ''}</div>`;
-  else if (bl) html = `<h2>${bl.id} — ${bl.purpose}</h2><div class="m">${bl.frm} → ${bl.to}</div><div class="kv">${fmtKV({ 'Length': bl.length_m + ' m', 'Lift': bl.lift_m + ' m', 'Incline': bl.incline_deg + '°', 'Belt width': bl.width_mm + ' mm', 'Speed': bl.speed_mps + ' m/s', 'Capacity': bl.capacity_tph + ' t/h', 'Drive': bl.drive_kw + ' kW', 'Carry idlers': bl.carry_idlers, 'Return idlers': bl.return_idlers, 'Belt length (loop)': bl.belt_len_m + ' m', 'Trestles': bl.trestles })}</div>`;
-  else if (sp) html = `<h2>${sp.id} — ${sp.label}</h2><div class="kv">${fmtKV({ 'Height': sp.h + ' m', 'Base radius': sp.r + ' m', 'Volume': sp.vol_m3 + ' m³', 'Capacity': sp.cap_t + ' t' })}</div>`;
+  else if (bl) html = `<h2>${bl.id} — ${bl.purpose}</h2><div class="m">${bl.frm} → ${bl.to}</div><div class="kv">${fmtKV({ 'Length': bl.length_m + ' m', 'Lift': bl.lift_m + ' m', 'Incline': bl.incline_deg + '°', 'Belt width': bl.width_mm + ' mm', 'Speed': bl.speed_mps + ' m/s', 'Capacity': bl.capacity_tph + ' t/h', 'Drive': bl.drive_kw + ' kW', 'Flow': bl.flow_tph ? bl.flow_tph + ' t/h' : '—', 'Carry idlers': bl.carry_idlers, 'Return idlers': bl.return_idlers, 'Belt length (loop)': bl.belt_len_m + ' m', 'Trestles': bl.trestles })}</div>`;
+  else if (sp) html = `<h2>${sp.id} — ${sp.label}</h2><div class="kv">${fmtKV({ 'Height': sp.h + ' m', 'Base radius': sp.r + ' m', 'Volume': sp.vol_m3 + ' m³', 'Capacity': sp.cap_t + ' t' })}</div>${(()=>{const o=(m.stage_outputs||[]).find(r=>r.pile===sp.id);return o?`<div class="m" style="margin-top:8px"><b>${o.stage?('Stage '+o.stage+' — '):''}${o.source}</b><br>Size: ${o.size} · Flow: ${o.flow_tph} t/h (${o.share_pct}% of feed)<br>Use: ${o.use}</div>`:''})()}`;
   else if (sv) html = `<h2>${sv.id}</h2><div class="m">${sv.label}</div>`;
   info.style.display = html ? '' : 'none'; info.innerHTML = html;
   if (fly && g) { const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()).length();

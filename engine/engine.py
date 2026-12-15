@@ -36,6 +36,9 @@ class PlantSpec:
     feed_size_mm:   int    = 650              # max feed boulder size
     material:       str    = "Granite/Basalt"
     products:       List[str] = field(default_factory=list)
+    stage_products_1: List[str] = field(default_factory=list)
+    stage_products_2: List[str] = field(default_factory=list)
+    stage_products_3: List[str] = field(default_factory=list)
     mobile:         bool   = False            # porta/skid?
     wsg_size:       Optional[str] = None      # "40" / "70" / "120" or None
     wsg_config:     str    = "bare"           # "bare" / "with_hopper_conv" / "with_thickener"
@@ -467,6 +470,19 @@ def _belt_len(horiz_m: float, rise_m: float) -> float:
     return math.ceil(raw * 2) / 2   # round up to nearest 0.5m
 
 
+def _stage_output_belts(spec: "PlantSpec", pw: int, bc: int) -> List[ConveyorSpec]:
+    """Extra output belt per stage-wise draw-off product (diverter -> stockpile)."""
+    out: List[ConveyorSpec] = []
+    for st, lst in ((1, spec.stage_products_1), (2, spec.stage_products_2), (3, spec.stage_products_3)):
+        if st == 3 and spec.stages < 3:
+            continue
+        for i, name in enumerate([n for n in (lst or []) if str(n).strip()]):
+            l = 28.0
+            out.append(ConveyorSpec(f"BC-{bc:02d}", pw, l, _conveyor_hp(pw, l), f"stage{st}_output_{i+1}"))
+            bc += 1
+    return out
+
+
 def _build_conveyors_2stage(spec: PlantSpec) -> List[ConveyorSpec]:
     """
     Build conveyor set for a 2-stage stationary plant.
@@ -528,6 +544,7 @@ def _build_conveyors_2stage(spec: PlantSpec) -> List[ConveyorSpec]:
         conveyors.append(ConveyorSpec(f"BC-{bc:02d}", pw, l_prod,
                                       _conveyor_hp(pw, l_prod), f"product_{i+1}")); bc += 1
 
+    conveyors.extend(_stage_output_belts(spec, pw, bc))
     return conveyors
 
 
@@ -639,6 +656,7 @@ def _build_conveyors_3stage(spec: PlantSpec) -> List[ConveyorSpec]:
         conveyors.append(ConveyorSpec(f"BC-{bc:02d}", pw, 15.0,
                                       _conveyor_hp(pw, 15.0), "wsg_product")); bc += 1
 
+    conveyors.extend(_stage_output_belts(spec, pw, bc))
     return conveyors
 
 

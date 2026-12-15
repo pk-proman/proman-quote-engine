@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 try:                                   # imported as part of the `engine` package
@@ -29,6 +30,64 @@ _FOOT = json.loads((Path(__file__).parent / "masters" / "footprints.json").read_
 
 MAX_INCLINE_DEG = 18.0          # belt incline limit for crushed aggregate
 STD_MOTORS = [5.5, 7.5, 11, 15, 18.5, 22, 30, 37, 45, 55, 75, 90, 110, 132]
+
+
+# ------------------------------------------------- stage-output knowledge base
+# Every crushing stage produces its own material.  Sizes are CSS-derived rules of
+# thumb (a crusher product contains material around the CSS, some larger, most
+# smaller) — indicative only, confirm with a sieve analysis of the actual rock.
+#   Stage 1  VGF grizzly undersize  : bypasses the jaw (PROMAN PFDs: GSB / quarry-fines belt)
+#   Stage 1  jaw run                : top size ~1.5 x CSS  (crusher-run, haul-road, GSB/WMM stock)
+#   Stage 2  cone run               : top size ~1.4 x CSS  (cone-run for WMM / base courses)
+#   Stage 3  VSI run                : shaped, top size = first screen cut (shaped aggregate / M-sand)
+_USE = [("gsb", "Granular sub-base (MoRTH Sec. 400)"), ("wmm", "Wet-mix macadam (MoRTH Sec. 406)"),
+        ("ballast", "Railway ballast"), ("sand", "Fine aggregate / M-sand"), ("dust", "Crusher dust / filler"),
+        ("fines", "Quarry fines / fill"), ("chip", "Chips - bituminous / surfacing")]
+_USE_DEFAULT = {"vgf": "Quarry fines / GSB feed / fill (may carry clay & dirt)",
+                "jaw": "Crusher-run - haul road, sub-base & fill; GSB/WMM stock",
+                "cone": "Cone-run - base courses, WMM blending stock",
+                "vsi": "Shaped aggregate / M-sand feed stock", "final": "Screened product"}
+
+
+def _use_for(name: str, key: str) -> str:
+    n = name.lower()
+    for k, v in _USE:
+        if k in n:
+            return v
+    return _USE_DEFAULT[key]
+
+
+def _r5(x: float) -> int:
+    return int(round(x / 5.0) * 5)
+
+
+def _share_parse(lst, default):
+    """['GSB 0-63mm @20', 'Cone run'] -> [{name, share%}]   (total capped at 60%)."""
+    out = []
+    for raw in (lst or []):
+        t = str(raw).strip()
+        if not t:
+            continue
+        m_ = re.search(r"@\s*(\d+(?:\.\d+)?)\s*%?\s*$", t)
+        out.append(dict(name=(t[:m_.start()].strip() if m_ else t), share=float(m_.group(1)) if m_ else float(default)))
+    tot = sum(o["share"] for o in out)
+    if tot > 60:
+        for o in out:
+            o["share"] *= 60.0 / tot
+    return out
+
+
+def _pile_dims(flow: float):
+    h = max(4.5, min(10.0, 4.0 + 0.45 * math.sqrt(max(flow, 1.0))))
+    return round(h, 1), round(h * 1.15, 1)
+
+
+def _final_fractions(n: int, stages: int):
+    base = {2: [.31, .28, .18, .16], 3: [.24, .17, .16, .30]}.get(min(max(stages, 2), 3))
+    if base and n == 4:
+        t = sum(base)
+        return [b / t for b in base]
+    return [1.0 / n] * n
 
 
 # ---------------------------------------------------------------- helpers
@@ -99,15 +158,17 @@ class _Plant:
         return (e["cx"], e["elev"] + e["disc_h"], e["z"] + dz)
 
     # -- belts
-    def add_belt(self, purpose, a, b, frm, to, width=None, kind="process"):
-        width = width or self.belt_w
+    def add_belt(self, purpose, a, b, frm, to, width=None, kind="process", flow=None):
+        flow = float(flow if flow is not None else self.p["tph"])
+        if not width:
+            width = max(500, _belt_width_mm(flow * 1.2) - 100) if kind in ("product", "draw-off") else _belt_width_mm(flow * 1.15)
         dx, dy, dz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
         horiz = math.hypot(dx, dz)
         length = math.hypot(horiz, dy)
         incline = math.degrees(math.atan2(dy, horiz)) if horiz > 0 else 0
         lift = max(dy, 0)
         speed = _belt_speed(width)
-        kw = (self.p["tph"] * (lift + 0.035 * length) * 0.00272 / 0.85) * 1.25 + 1.5
+        kw = (flow * (lift + 0.035 * length) * 0.00272 / 0.85) * 1.25 + 1.5
         kw = _std_motor(kw)
         if abs(incline) > MAX_INCLINE_DEG + 0.5:
             self.warnings.append(f"Belt {purpose}: incline {incline:.1f}° exceeds {MAX_INCLINE_DEG}° — increase run length")
@@ -117,7 +178,7 @@ class _Plant:
                   start=[round(v, 2) for v in a], end=[round(v, 2) for v in b],
                   length_m=round(length, 1), horiz_m=round(horiz, 1), lift_m=round(dy, 1),
                   incline_deg=round(incline, 1), width_mm=width, speed_mps=speed,
-                  capacity_tph=round(self.p["tph"] * 1.2), drive_kw=kw,
+                  capacity_tph=round(flow * 1.15), flow_tph=round(flow, 1), drive_kw=kw,
                   carry_idlers=n_idlers_c, return_idlers=n_idlers_r,
                   trestles=max(2, int(horiz / 6.0) + 1), kind=kind,
                   belt_len_m=round(2 * length + 6, 1))
@@ -147,6 +208,7 @@ def build_plant_model(
     elevations: dict | None = None,
     spacings: dict | None = None,
     options: dict | None = None,
+    stage_outputs: dict | None = None,
 ) -> dict:
     options = options or {}
     elevations = {k: v for k, v in (elevations or {}).items() if v is not None}
@@ -161,6 +223,27 @@ def build_plant_model(
     if len(prod) > fin_scr.get("decks", 4) + 1:
         P.warnings.append(f"{len(prod)} products requested but selected screen has {fin_scr.get('decks')} decks — "
                           "an additional screen or a re-cut gradation is required.")
+
+    # ---- stage outputs + indicative mass balance (t/h)
+    so = {str(k).replace("stage", ""): v for k, v in (stage_outputs or {}).items()}
+    so1 = _share_parse(so.get("1"), 15) if stages >= 2 else []
+    so2 = _share_parse(so.get("2"), 12) if stages >= 2 else []
+    so3 = _share_parse(so.get("3"), 12) if stages >= 3 else []
+    F = float(tph)
+    vgf_fines = round(F * 0.18, 1)                       # PFDs: jaw product ~82% of VGF feed
+    jaw_out = F - vgf_fines
+    f_s1 = [jaw_out * o["share"] / 100 for o in so1]
+    cone_new = jaw_out - sum(f_s1)
+    f_s2 = [cone_new * o["share"] / 100 for o in so2]
+    after2 = cone_new - sum(f_s2)
+    f_s3 = [after2 * o["share"] / 100 for o in so3]
+    final_out = after2 - sum(f_s3)
+    rr = 0.25 if stages <= 2 else 0.30                   # closed-circuit recycle ratio
+    flows = dict(feed=F, vgf_fines=vgf_fines, jaw_out=round(jaw_out, 1), stage1_draw=round(sum(f_s1), 1),
+                 cone_new=round(cone_new, 1), stage2_draw=round(sum(f_s2), 1), stage3_draw=round(sum(f_s3), 1),
+                 final_out=round(final_out, 1), recycle_ratio=rr)
+    if final_out < 0.25 * F:
+        P.warnings.append(f"Stage draw-offs take {100 - final_out / F * 100:.0f}% of the feed — only {final_out:.0f} t/h reaches the final screen.")
 
     # ---- elevations (inputs override defaults)
     el_cone = elevations.get("cone", 5.5)
@@ -205,18 +288,59 @@ def build_plant_model(
                    weight_t=jaw_fp["weight_t"], fp=jaw_fp, sel=sch["jaw"], specs=f"CSS {sch['jaw'].get('css_mm')} mm | {sch['jaw'].get('note','')}",
                    platform=False)
 
-    # VGF fines bypass → side pile
-    fines_z = -(max(hop_W, jaw_fp["width_m"]) / 2 + 6)
-    # (stockpile added below once x extents known)
+    # VGF fines bypass → side pile (sized by flow; clear of the hopper; belt rise within incline limit)
+    fh, fr_ = _pile_dims(vgf_fines)
+    _start_y = vgf_el - 0.5
+    _need_h = max(0.0, (fh + 1.2 - _start_y)) / math.tan(math.radians(14))
+    fines_px = vgf["cx"] + 0.5
+    fines_pz = -max(max(hop_W, jaw_fp["width_m"]) / 2 + 3 + fr_, _need_h)
+    fines_z = fines_pz + 3          # kept for backwards-compatible belt end below
 
     # ===================================================== STAGE 2 — CONE
     def gap_for(dz, minimum):
         return max(minimum, abs(dz) / math.tan(math.radians(MAX_INCLINE_DEG - 1.5)))
 
+    def mk_dv(id_, host, stage, n_out, host_label):
+        return P.add_eq(id_, "DIVERTER", "DV", f"Stage-{stage} draw-off diverter", "Flop-gate diverter",
+                        host["cx"] - 1.3, host["elev"] + host["H"], host["z"], 2.6, 2.0, 1.5, stage,
+                        feed_h=1.5, disc_h=0.0, weight_t=1.2, platform=False,
+                        specs=f"{max(n_out, 1)}-way flop-gate splitter above {host_label}; electric actuator; draws off stage-{stage} product",
+                        motor_kw=0.55, motor_qty=1, motor_hp=0.75, motor_type="Gear-motor actuator", starter="DOL")
+
+    stage_meta = {1: ("Stage 1 — Jaw run", "jaw"), 2: ("Stage 2 — Cone run", "cone"), 3: ("Stage 3 — VSI run", "vsi")}
+    stage_out_rows: list = []
+
+    def draw_offs(dv, outs, fl, stage, side, direction, src_key, kb_key):
+        css = (sch["jaw"] if kb_key == "jaw" else (sch["cone"] or {})).get("css_mm", 0) if kb_key in ("jaw", "cone") else 0
+        if kb_key == "jaw":
+            size = f"0–{_r5(1.5 * css)} mm (jaw CSS {css} mm)"
+        elif kb_key == "cone":
+            size = f"0–{_r5(1.4 * css)} mm (cone CSS {css} mm)"
+        else:
+            size = f"0–{(sch['gradation']['cuts_mm'] or [20])[0]} mm shaped"
+        off = 0.0
+        for k, (o, f_) in enumerate(zip(outs, fl)):
+            h, r = _pile_dims(f_)
+            start = (dv["cx"], dv["elev"] + 0.2, dv["z"])
+            drop = max(0.0, start[1] - (h + 1.2))
+            need = max(26.0, drop / math.tan(math.radians(13)))
+            px = dv["cx"] + direction * (off + r)
+            zfloor = 24.0 if stage != 1 else max(24.0, abs(fines_pz) + fr_ + r + 3)
+            pz = dv["z"] + side * max(math.sqrt(max(need ** 2 - (px - dv["cx"]) ** 2, 0.0)), zfloor)
+            pid = f"SP-S{stage}{k + 1}"
+            b = P.add_belt(f"Stage {stage} draw-off → {o['name']}", start, (px, h + 1.2, pz), dv["tag"], pid, kind="draw-off", flow=f_)
+            P.stock.append(dict(id=pid, label=o["name"], x=round(px, 1), z=round(pz, 1), h=h, r=r,
+                                vol_m3=round(math.pi * r ** 2 * h / 3), cap_t=round(math.pi * r ** 2 * h / 3 * 1.6), fines=False,
+                                stage=stage, belt=b["id"], flow_tph=round(f_, 1)))
+            stage_out_rows.append(dict(stage=stage, stage_label=stage_meta[stage][0], source=dv["tag"], name=o["name"], size=size,
+                                       use=_use_for(o["name"], kb_key), flow_tph=round(f_, 1), share_pct=round(o["share"], 1),
+                                       belt=b["id"], pile=pid))
+            off += 2 * r + 3
+
     sp = spacings
     bin1_H = 3.0 + tph / 300
     bin1_L = 3.0 + tph / 200
-    cone_top_feed = el_cone + cone_fp["height_m"] + bin1_H     # top of surge bin 1
+    cone_top_feed = el_cone + cone_fp["height_m"] + bin1_H + (1.5 if so1 else 0)   # top of surge bin 1 (+ diverter)
     jaw_dis = P.disc_pt(jaw)
     run1 = sp.get("jaw_to_cone") or gap_for(cone_top_feed + 0.8 - jaw_dis[1], 16)
     cone_x0 = jaw["cx"] + run1 - cone_fp["length_m"] / 2
@@ -234,11 +358,15 @@ def build_plant_model(
                         feed_h=bin1_H, disc_h=0.0, weight_t=round(bin1_H * bin1_L * 0.8, 1),
                         specs=f"{int(tph/6)} T live capacity | feeds cone via MVF", platform=False)
         P.add_platform(cone, pad=1.8)
-        P.add_belt("Jaw product → Cone surge bin", jaw_dis, P.feed_pt(bin1), jaw["tag"], bin1["tag"])
+        dv1 = mk_dv("diverter1", bin1, 1, len(so1), "cone surge bin") if so1 else None
+        P.add_belt("Jaw product → " + ("Stage-1 diverter / cone surge bin" if dv1 else "Cone surge bin"), jaw_dis,
+                   P.feed_pt(dv1 or bin1), jaw["tag"], (dv1 or bin1)["tag"], flow=jaw_out)
         # VGF bypass belt → fines stockpile (side)
         a = (vgf["cx"] + 0.5, vgf_el - 0.5, 0)
-        P.add_belt("VGF undersize bypass → fines stockpile", a, (jaw["cx"] + 3, 3.0, fines_z),
-                   vgf["tag"], "SP-F", width=600, kind="product")
+        vgf_belt = P.add_belt("VGF undersize bypass → fines stockpile", a, (fines_px, fh + 1.2, fines_pz),
+                              vgf["tag"], "SP-F", kind="product", flow=vgf_fines)
+        if dv1:
+            draw_offs(dv1, so1, f_s1, 1, -1, -1, "jaw", "jaw")
 
     # ===================================================== STAGE 2/3 — SCREEN CHAIN
     x_cur = (cone["x0"] + cone["L"] if cone else jaw["x0"] + jaw["L"]) + 3
@@ -249,7 +377,7 @@ def build_plant_model(
     if stages >= 3 and sch.get("vsi") and cone:
         isc = (sch["screens"] or {}).get("intermediate")
         isc_fp = _fp("SCREEN", isc["footprint_key"], dict(length_m=4.8, width_m=1.8, height_m=1.8, weight_t=4, discharge_h=0.5))
-        run = sp.get("cone_to_screen") or gap_for(el_pre + isc_fp["height_m"] - prev_pt[1], 12)
+        run = sp.get("cone_to_screen") or gap_for(el_pre + isc_fp["height_m"] + (1.5 if so2 else 0) - prev_pt[1], 12)
         # oversize recycle must climb back to the cone bin within the incline limit
         rec_run = (bin1["elev"] + bin1["H"] + 0.3 - (el_pre + 0.4)) / math.tan(math.radians(MAX_INCLINE_DEG - 2))
         if not sp.get("cone_to_screen"):
@@ -260,12 +388,16 @@ def build_plant_model(
                            feed_h=isc_fp["height_m"], disc_h=0.5, weight_t=isc_fp["weight_t"], fp=isc_fp, sel=isc,
                            specs=f"{isc.get('decks',3)}-deck | pre-VSI sizing")
         P.add_platform(int_scr)
-        P.add_belt("Cone product → Intermediate screen", prev_pt, P.feed_pt(int_scr), prev_src["tag"], int_scr["tag"])
+        dv2 = mk_dv("diverter2", int_scr, 2, len(so2), "intermediate screen") if so2 else None
+        P.add_belt("Cone product → " + ("Stage-2 diverter / intermediate screen" if dv2 else "Intermediate screen"), prev_pt,
+                   P.feed_pt(dv2 or int_scr), prev_src["tag"], (dv2 or int_scr)["tag"], flow=cone_new * (1 + rr))
+        if dv2:
+            draw_offs(dv2, so2, f_s2, 2, +1, -1, "cone", "cone")
         # oversize recycle → cone bin (lateral offset)
         zoff = int_scr["W"] / 2 + 2.2
         P.add_belt("Int. screen oversize recycle → Cone surge bin",
                    (int_scr["cx"] + 1, el_pre + 0.4, zoff), (bin1["cx"], bin1["elev"] + bin1["H"] + 0.3, zoff * 0.6),
-                   int_scr["tag"], bin1["tag"], kind="recycle")
+                   int_scr["tag"], bin1["tag"], kind="recycle", flow=cone_new * rr)
 
         vsi_fp = _fp("VSI", sch["vsi"]["footprint_key"], dict(length_m=2.4, width_m=2.4, height_m=2.0, weight_t=7, discharge_h=0.3))
         bin2_H = 3.0 + tph / 350
@@ -273,7 +405,7 @@ def build_plant_model(
                         int_scr["x0"] + int_scr["L"] + 4, el_s2, 0, 2.6 + tph / 300, 2.6 + tph / 300, bin2_H, 3,
                         feed_h=bin2_H, disc_h=0.0, weight_t=round(bin2_H * 6, 1), specs=f"{int(tph/10)} T | VSI feed regulation")
         P.add_platform(bin2, pad=0.8, label="Surge bin 2 support frame")
-        P.add_belt("Int. screen undersize → VSI surge bin", P.disc_pt(int_scr), P.feed_pt(bin2), int_scr["tag"], bin2["tag"])
+        P.add_belt("Int. screen undersize → VSI surge bin", P.disc_pt(int_scr), P.feed_pt(bin2), int_scr["tag"], bin2["tag"], flow=after2)
 
         mvf_fp = _fp("MVF", "MVF_100160", dict(length_m=2.2, width_m=1.4, height_m=1.0, weight_t=1.8))
         mvf = P.add_eq("mvf", "FEEDER", "MVF", "MVF Vibrating Feeder", "MVF 1000x1600",
@@ -286,12 +418,13 @@ def build_plant_model(
                        feed_h=vsi_fp["height_m"], disc_h=0.3, weight_t=vsi_fp["weight_t"], fp=vsi_fp, sel=sch["vsi"],
                        specs=f"Max feed {sch['vsi'].get('max_feed_mm')} mm" + (f" | {sch['vsi']['motor_hp']}" if sch['vsi'].get('motor_hp') else ""))
         P.add_platform(vsi, pad=1.6)
-        P.add_belt("MVF feeder → VSI", P.disc_pt(mvf), P.feed_pt(vsi), mvf["tag"], vsi["tag"])
+        P.add_belt("MVF feeder → VSI", P.disc_pt(mvf), P.feed_pt(vsi), mvf["tag"], vsi["tag"], flow=after2 * 1.3)
         prev_src, prev_pt = vsi, P.disc_pt(vsi)
         x_cur = vsi["x0"] + vsi["L"] + 3
 
     # final screen(s)
-    run = sp.get("vsi_to_screen") or sp.get("cone_to_screen") or gap_for(el_scr + scr_fp["height_m"] - prev_pt[1], 12)
+    dv_final = bool(so2 if stages <= 2 else so3)
+    run = sp.get("vsi_to_screen") or sp.get("cone_to_screen") or gap_for(el_scr + scr_fp["height_m"] + (1.5 if dv_final else 0) - prev_pt[1], 12)
     tgt0 = bin2 if (bin2 and stages >= 3) else bin1
     if tgt0 and not (sp.get("vsi_to_screen") or sp.get("cone_to_screen")):
         rec_run = (tgt0["elev"] + tgt0["H"] + 0.3 - (el_scr + 0.4)) / math.tan(math.radians(MAX_INCLINE_DEG - 2))
@@ -307,8 +440,17 @@ def build_plant_model(
                       specs=f"{fin_scr.get('decks',4)}-deck | {len(prod)} products")
         P.add_platform(s_, pad=1.6)
         screens.append(s_)
-        P.add_belt(("Product feed → Final screen" if stages >= 3 else "Cone product → Final screen") + (f" #{i+1}" if twin_scr else ""),
-                   (prev_pt[0], prev_pt[1], prev_pt[2] + zz * 0.5), P.feed_pt(s_), prev_src["tag"], s_["tag"])
+        dvf = None
+        if i == 0 and dv_final:
+            st_ = 2 if stages <= 2 else 3
+            dvf = mk_dv(f"diverter{st_}", s_, st_, len(so2 if st_ == 2 else so3), "final screen")
+            if st_ == 2:
+                draw_offs(dvf, so2, f_s2, 2, +1, -1, "cone", "cone")
+            else:
+                draw_offs(dvf, so3, f_s3, 3, -1, -1, "vsi", "vsi")
+        feed_flow = (cone_new * (1 + rr) if stages <= 2 else after2 * 1.3) / len(scr_zs)
+        P.add_belt(("Product feed → " if stages >= 3 else "Cone product → ") + ("Stage-%d diverter / final screen" % (2 if stages <= 2 else 3) if dvf else "Final screen") + (f" #{i+1}" if twin_scr else ""),
+                   (prev_pt[0], prev_pt[1], prev_pt[2] + zz * 0.5), P.feed_pt(dvf or s_), prev_src["tag"], (dvf or s_)["tag"], flow=feed_flow)
     sc0 = screens[0]
     # closed-circuit oversize return
     tgt = bin2 if (bin2 and stages >= 3) else bin1
@@ -316,13 +458,16 @@ def build_plant_model(
         zo = sc0["W"] / 2 + 3.0 + (sc0["z"] if twin_scr else 0)
         P.add_belt("Final screen oversize recycle → " + ("VSI surge bin" if tgt is bin2 else "Cone surge bin"),
                    (sc0["cx"] + 1.2, el_scr + 0.4, zo), (tgt["cx"], tgt["elev"] + tgt["H"] + 0.3, zo * 0.5),
-                   sc0["tag"], tgt["tag"], kind="recycle")
+                   sc0["tag"], tgt["tag"], kind="recycle", flow=(cone_new * rr if stages <= 2 else after2 * 0.3))
 
     # ===================================================== PRODUCT BELTS + STOCKPILES
     n = len(prod)
-    pile_h = max(6.0, min(10.0, 5.0 + tph / 120))
-    pile_r = pile_h * 1.15
-    pitch = pile_r * (1.45 if n <= 5 else 2.1)  # fanned rows → every belt keeps a clear lane
+    fr = _final_fractions(n, stages)
+    pf = [final_out * x for x in fr]
+    dims = [_pile_dims(f_) for f_ in pf]
+    pile_h = max(d[0] for d in dims)
+    pile_r = max(d[1] for d in dims)
+    pitch = pile_r * 2 + 1.5                    # piles never overlap; belts to inner piles run between the outer ones
     zs = [(i - (n - 1) / 2) * pitch for i in range(n)]
     x_scr_end = sc0["x0"] + sc0["L"]
     pile_x = x_scr_end + max(16.0, pile_h * 2.0 + 6)
@@ -330,31 +475,43 @@ def build_plant_model(
         pile_x = sc0["cx"] + sp["screen_to_stock"]
     rank = sorted(range(n), key=lambda j: (-abs(zs[j]), zs[j]))
     row_of = {j: r_ // 2 for r_, j in enumerate(rank)}
-    row_dx = (pile_r * 1.5 + 2) if pitch < pile_r * 2 else (pile_r * 0.6 + 2)      # outer piles nearest, inner piles furthest
+    row_dx = pile_r * 0.6 + 2                                                    # outer piles nearest, inner piles furthest
+    cuts_f = sch["gradation"]["cuts_mm"]
     for i, name in enumerate(prod):
         zz = zs[i]
+        hi, ri = dims[i]
         px = pile_x + row_of[i] * row_dx
         src_z = sc0["z"] + (i - (n - 1) / 2) * (sc0["W"] / max(n, 1)) * 0.8
         start = (sc0["x0"] + sc0["L"] * (0.55 + 0.4 * i / max(n - 1, 1)), el_scr + 0.3, src_z)
-        end = (px, pile_h + 1.2, zz)
+        end = (px, hi + 1.2, zz)
         horiz = math.hypot(end[0] - start[0], end[2] - start[2])
         if (end[1] - start[1]) / max(horiz, 1) > math.tan(math.radians(MAX_INCLINE_DEG)):
             end = (end[0] + 6, end[1], end[2])
         b = P.add_belt(f"Product conveyor → {name}", start, (end[0], end[1], end[2]), sc0["tag"], f"SP-{i+1}",
-                       width=max(500, P.belt_w - 100 if tph > 200 else 500), kind="product")
+                       kind="product", flow=pf[i])
         P.stock.append(dict(id=f"SP-{i+1}", label=name, x=round(px, 1), z=round(zz, 1),
-                            h=round(pile_h, 1), r=round(pile_r, 1), vol_m3=round(math.pi * pile_r ** 2 * pile_h / 3),
-                            cap_t=round(math.pi * pile_r ** 2 * pile_h / 3 * 1.6), fines=False))
+                            h=hi, r=ri, vol_m3=round(math.pi * ri ** 2 * hi / 3),
+                            cap_t=round(math.pi * ri ** 2 * hi / 3 * 1.6), fines=False,
+                            stage="final", belt=b["id"], flow_tph=round(pf[i], 1)))
+        stage_out_rows.append(dict(stage=9, stage_label="Final screen products", source=sc0["tag"], name=name,
+                                   size=(f"deck {i + 1}: cut {cuts_f[i]} mm" if i < len(cuts_f) else f"deck {i + 1}"),
+                                   use=_use_for(name, "final"), flow_tph=round(pf[i], 1), share_pct=round(fr[i] * 100, 1),
+                                   belt=b["id"], pile=f"SP-{i+1}"))
     # fines stockpile from VGF bypass
-    P.stock.append(dict(id="SP-F", label="VGF Fines / Quarry Dust", x=round(jaw["cx"] + 3, 1), z=round(fines_z - 3, 1),
-                        h=round(pile_h * 0.55, 1), r=round(pile_r * 0.55, 1),
-                        vol_m3=round(math.pi * (pile_r * .55) ** 2 * pile_h * .55 / 3),
-                        cap_t=round(math.pi * (pile_r * .55) ** 2 * pile_h * .55 / 3 * 1.6), fines=True))
+    P.stock.append(dict(id="SP-F", label="VGF scalpings (GSB / quarry fines)", x=round(fines_px, 1), z=round(fines_pz, 1),
+                        h=fh, r=fr_, vol_m3=round(math.pi * fr_ ** 2 * fh / 3),
+                        cap_t=round(math.pi * fr_ ** 2 * fh / 3 * 1.6), fines=True,
+                        stage=1, belt=(vgf_belt["id"] if cone else ""), flow_tph=vgf_fines))
+    vgf_cut = 40 if stages <= 2 else 25
+    stage_out_rows.insert(0, dict(stage=1, stage_label="Stage 1 — VGF grizzly", source=vgf["tag"], name="VGF scalpings (GSB / quarry fines)",
+                                  size=f"0–{vgf_cut} mm (grizzly bar gap)", use=_use_for("fines", "vgf"), flow_tph=vgf_fines,
+                                  share_pct=18.0, belt=(vgf_belt["id"] if cone else ""), pile="SP-F"))
+    stage_out_rows.sort(key=lambda r_: (r_["stage"], r_["pile"]))
 
     # ===================================================== SERVICES / AUXILIARIES
     xs = [e["x0"] for e in P.eq] + [e["x0"] + e["L"] for e in P.eq]
     mid_x = (min(xs) + max(xs)) / 2
-    side_z = -(max(e["W"] for e in P.eq) / 2 + 9)
+    side_z = (max(e["W"] for e in P.eq) / 2 + 9)       # services sit on the +z side, clear of draw-off piles
     kw_total = sum(e["motor_kw"] * e["motor_qty"] for e in P.eq) + sum(b["drive_kw"] for b in P.belts)
     kva = math.ceil(kw_total * 1.25 / 0.85)
     P.services.append(dict(type="mcc", id="MCC-01", label=f"MCC / Control Room ({kva} kVA)", x0=round(mid_x - 5, 1), z=round(side_z, 1),
@@ -380,7 +537,7 @@ def build_plant_model(
     all_x = [e["x0"] for e in P.eq] + [e["x0"] + e["L"] for e in P.eq] + [s["x"] + s["r"] for s in P.stock] + \
             [s["x0"] for s in P.structs if s["type"] == "ramp"]
     all_z = [e["z"] - e["W"] / 2 for e in P.eq] + [e["z"] + e["W"] / 2 for e in P.eq] + \
-            [s["z"] - s["r"] for s in P.stock] + [s["z"] + s["r"] for s in P.stock] + [side_z - 2]
+            [s["z"] - s["r"] for s in P.stock] + [s["z"] + s["r"] for s in P.stock] + [side_z + 2]
     ext = dict(x_min=round(min(all_x) - 6, 1), x_max=round(max(all_x) + 6, 1),
                z_min=round(min(all_z) - 6, 1), z_max=round(max(all_z) + 6, 1))
     ext["length_m"] = round(ext["x_max"] - ext["x_min"], 1)
@@ -399,12 +556,13 @@ def build_plant_model(
         equipment_weight_t=round(sum(e["weight_t"] for e in P.eq), 1),
         structural_steel_mt=steel_mt, belt_width_mm=P.belt_w,
         pile_total_cap_t=sum(s["cap_t"] for s in P.stock),
+        stage_output_count=len(stage_out_rows), final_out_tph=round(final_out, 1),
     )
     return dict(params=dict(tph=tph, stages=stages, material=material, products=prod,
                             site_length_m=site_length_m, site_width_m=site_width_m),
                 schedule=sch, equipment=P.eq, belts=P.belts, structures=P.structs,
                 stockpiles=P.stock, services=P.services, extents=ext, summary=summary,
-                warnings=P.warnings)
+                stage_outputs=stage_out_rows, flows=flows, warnings=P.warnings)
 
 
 def _std_kva(kva: float) -> int:

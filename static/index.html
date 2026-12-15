@@ -193,6 +193,15 @@
             <textarea id="f-products" rows="4" placeholder="GSB&#10;-40+20mm&#10;-20+10mm&#10;-10+6mm&#10;0-4.75mm"
               oninput="updateProductHint()"></textarea>
           </div>
+          <details style="margin-bottom:8px">
+            <summary style="cursor:pointer;font-size:12px;color:var(--muted)">Stage-wise outputs (optional extra belt + pile at each crusher stage)</summary>
+            <div class="form-row"><label>Stage 1 (VGF / jaw) outputs <span style="font-weight:400;color:var(--muted);font-size:10.5px">one per line, optional @share%</span></label>
+              <textarea id="f-prod-s1" rows="2" placeholder="Jaw-run 0-150mm @15"></textarea></div>
+            <div class="form-row"><label>Stage 2 (cone) outputs</label>
+              <textarea id="f-prod-s2" rows="2" placeholder="Cone-run 0-40mm @10"></textarea></div>
+            <div class="form-row"><label>Stage 3 (VSI) outputs <span style="font-weight:400;color:var(--muted);font-size:10.5px">3-stage only</span></label>
+              <textarea id="f-prod-s3" rows="2" placeholder="VSI-run 0-20mm"></textarea></div>
+          </details>
           <div class="form-check">
             <input type="checkbox" id="f-mobile">
             <label for="f-mobile">Portable / Skid-mounted plant</label>
@@ -376,6 +385,7 @@ function _num(id) {
   return isNaN(v) ? null : v;
 }
 
+function _lines(id){ const el=document.getElementById(id); return el ? el.value.split('\n').map(x=>x.trim()).filter(Boolean) : []; }
 function buildQuoteReq() {
   const products = document.getElementById('f-products').value.trim().split('\n').map(s=>s.trim()).filter(Boolean);
   const req = {
@@ -385,6 +395,7 @@ function buildQuoteReq() {
     feed_size_mm:  parseInt(document.getElementById('f-feed').value) || 650,
     material:      document.getElementById('f-material').value,
     products,
+    products_stage1: _lines('f-prod-s1'), products_stage2: _lines('f-prod-s2'), products_stage3: _lines('f-prod-s3'),
     mobile:        document.getElementById('f-mobile').checked,
     jaw_discharge_h: parseFloat(document.getElementById('f-jh').value) || 1.83,
     vgf_model:     document.getElementById('f-vgf').value || null,
