@@ -53,6 +53,18 @@ TMP.mkdir(exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 
+# Browser page requests without a valid session -> send to /login (API calls keep JSON 401/403)
+from starlette.exceptions import HTTPException as _StarletteHTTPException
+
+@app.exception_handler(_StarletteHTTPException)
+async def _http_exc(request: Request, exc: _StarletteHTTPException):
+    path = request.url.path
+    if (exc.status_code == 401 and request.method == "GET" and not path.startswith(("/api/", "/static/"))
+            and "text/html" in request.headers.get("accept", "")):
+        return RedirectResponse("/login", status_code=302)
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=getattr(exc, "headers", None))
+
+
 # Global handler: always return JSON for unhandled 500s
 @app.exception_handler(Exception)
 async def _unhandled(request: Request, exc: Exception):
@@ -382,6 +394,11 @@ async def change_password(req: UpdateUserRequest, current_user: dict = Depends(r
 @app.get("/", response_class=HTMLResponse)
 async def root(current_user: dict = Depends(require_login)):
     return (STATIC / "index.html").read_text()
+
+
+@app.get("/admin/users", response_class=HTMLResponse)
+async def admin_users_page(_: dict = Depends(require_admin)):
+    return (STATIC / "admin_users.html").read_text()
 
 
 @app.post("/api/triage")

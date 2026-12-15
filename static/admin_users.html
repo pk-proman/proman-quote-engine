@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PROMAN — Users</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{background:#0f1117;color:#e2e8f0;font:14px 'Segoe UI',sans-serif}
+header{background:#1a1d27;border-bottom:1px solid #2a2d3e;padding:12px 24px;display:flex;align-items:center;gap:14px}
+header h1{font-size:16px;color:#f97316}header a{color:#94a3b8;text-decoration:none;font-size:13px;margin-left:auto}
+main{max-width:900px;margin:24px auto;padding:0 16px}
+.card{background:#1a1d27;border:1px solid #2a2d3e;border-radius:10px;padding:18px;margin-bottom:20px}
+h2{font-size:14px;margin-bottom:12px}
+.row{display:grid;grid-template-columns:repeat(5,1fr) auto;gap:10px;align-items:end}
+label{display:block;font-size:11px;color:#94a3b8;text-transform:uppercase;margin-bottom:4px}
+input,select{width:100%;background:#252836;border:1px solid #2a2d3e;border-radius:6px;color:#e2e8f0;padding:8px 10px;font-size:13px}
+button{background:#f97316;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:13px}
+button.sec{background:#2a2d3e}button.dng{background:#b91c1c}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid #2a2d3e;font-size:13px}
+th{color:#94a3b8;font-size:11px;text-transform:uppercase}td button{padding:4px 9px;margin-right:4px;font-size:12px}
+.badge{padding:2px 8px;border-radius:10px;font-size:11px;background:#2a2d3e}.on{background:#14532d}.off{background:#7f1d1d}
+#msg{padding:9px 12px;border-radius:6px;margin-bottom:14px;display:none;font-size:13px}
+.ok{background:rgba(34,197,94,.12);color:#4ade80}.er{background:rgba(239,68,68,.12);color:#f87171}
+@media(max-width:760px){.row{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<header><h1>PROMAN — User Administration</h1><a href="/">← Back to Quotation Engine</a></header>
+<main>
+<div id="msg"></div>
+<div class="card"><h2>Add user</h2>
+<div class="row">
+ <div><label>Username</label><input id="u" autocomplete="off"></div>
+ <div><label>Full name</label><input id="n"></div>
+ <div><label>Password (min 8)</label><input id="p" type="password" autocomplete="new-password"></div>
+ <div><label>Role</label><select id="r"><option value="user">User</option><option value="admin">Admin</option></select></div>
+ <div></div><button onclick="add()">Add user</button>
+</div></div>
+<div class="card"><h2>Users</h2>
+<table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="tb"></tbody></table></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function say(t,ok=true){const m=$('msg');m.textContent=t;m.className=ok?'ok':'er';m.style.display='block';setTimeout(()=>m.style.display='none',5000)}
+async function api(method,url,body){const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+ const j=await r.json().catch(()=>({}));if(r.status===401){location='/login';return}if(!r.ok)throw new Error(j.detail||r.statusText);return j}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function load(){
+ try{const us=await api('GET','/api/users');
+ $('tb').innerHTML=us.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td>${esc(u.role)}</td>
+ <td><span class="badge ${u.active?'on':'off'}">${u.active?'Active':'Disabled'}</span></td>
+ <td><button class="sec" onclick="pw('${esc(u.username)}')">Reset password</button>
+ <button class="sec" onclick="role('${esc(u.username)}','${u.role==='admin'?'user':'admin'}')">Make ${u.role==='admin'?'user':'admin'}</button>
+ <button class="sec" onclick="act('${esc(u.username)}',${!u.active})">${u.active?'Disable':'Enable'}</button>
+ <button class="dng" onclick="del('${esc(u.username)}')">Delete</button></td></tr>`).join('')}
+ catch(e){say(e.message,false)}}
+async function add(){try{
+ if($('p').value.length<8)throw new Error('Password must be at least 8 characters.');
+ await api('POST','/api/users',{username:$('u').value.trim(),name:$('n').value.trim(),password:$('p').value,role:$('r').value});
+ say('User added.');['u','n','p'].forEach(i=>$(i).value='');load()}catch(e){say(e.message,false)}}
+async function pw(u){const p=prompt('New password for '+u+' (min 8 characters):');if(!p)return;if(p.length<8)return say('Password too short.',false);
+ try{await api('PUT','/api/users/'+encodeURIComponent(u),{password:p});say('Password updated.')}catch(e){say(e.message,false)}}
+async function role(u,r){try{await api('PUT','/api/users/'+encodeURIComponent(u),{role:r});say('Role updated.');load()}catch(e){say(e.message,false)}}
+async function act(u,a){try{await api('PUT','/api/users/'+encodeURIComponent(u),{active:a});say(a?'User enabled.':'User disabled.');load()}catch(e){say(e.message,false)}}
+async function del(u){if(!confirm('Permanently delete user "'+u+'"? This cannot be undone.'))return;
+ try{await api('DELETE','/api/users/'+encodeURIComponent(u));say('User deleted.');load()}catch(e){say(e.message,false)}}
+load();
+</script></body></html>
