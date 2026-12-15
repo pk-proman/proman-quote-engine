@@ -10,3 +10,4 @@ engine/users.json
 # Temp files
 /tmp/
 *.tmp
+.DS_Store

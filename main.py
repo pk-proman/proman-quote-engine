@@ -1009,8 +1009,105 @@ async def download_bom_excel(
 
 @app.get("/layout3d", response_class=HTMLResponse)
 async def layout3d_page(_: dict = Depends(require_login)):
+    p = STATIC / "plant3d.html"
+    return p.read_text() if p.exists() else HTMLResponse("<h2>plant3d.html not found</h2>", 404)
+
+
+@app.get("/layout3d-legacy", response_class=HTMLResponse)
+async def layout3d_legacy_page(_: dict = Depends(require_login)):
     p = STATIC / "layout3d.html"
     return p.read_text() if p.exists() else HTMLResponse("<h2>layout3d.html not found</h2>", 404)
+
+
+# ---------------------------------------------------------------------------
+# PLANT MODEL  (single source for 3D viewer + schematic package)
+# ---------------------------------------------------------------------------
+from plant_model import build_plant_model
+
+
+class PlantModelRequest(BaseModel):
+    tph: int
+    stages: int = 2
+    material: str = "Granite"
+    products: List[str] = []
+    wsg_size: Optional[str] = None
+    dust_suppression: bool = True
+    client_name: Optional[str] = None
+    ref_no: Optional[str] = None
+    site_length_m: Optional[float] = None
+    site_width_m: Optional[float] = None
+    elevation_cone: Optional[float] = None
+    elevation_prescreen: Optional[float] = None
+    elevation_surge2: Optional[float] = None
+    elevation_vsi: Optional[float] = None
+    elevation_screen: Optional[float] = None
+    spacing_jaw_to_cone: Optional[float] = None
+    spacing_cone_to_vsi: Optional[float] = None
+    spacing_vsi_to_screen: Optional[float] = None
+    spacing_screen_to_stock: Optional[float] = None
+
+
+def _plant_model_from_req(r: PlantModelRequest) -> dict:
+    m = build_plant_model(
+        r.tph, r.stages, r.material, r.products or None,
+        site_length_m=r.site_length_m, site_width_m=r.site_width_m,
+        elevations=dict(cone=r.elevation_cone, prescreen=r.elevation_prescreen,
+                        surge2=r.elevation_surge2, vsi=r.elevation_vsi, screen=r.elevation_screen),
+        spacings=dict(jaw_to_cone=r.spacing_jaw_to_cone, cone_to_vsi=r.spacing_cone_to_vsi,
+                      vsi_to_screen=r.spacing_vsi_to_screen, screen_to_stock=r.spacing_screen_to_stock),
+        options=dict(dust_suppression=r.dust_suppression, wsg=bool(r.wsg_size)),
+    )
+    m["params"]["client_name"] = r.client_name or ""
+    m["params"]["ref_no"] = r.ref_no or ""
+    return m
+
+
+@app.post("/api/plant/model")
+async def api_plant_model(req: PlantModelRequest, _: dict = Depends(require_login)):
+    return _plant_model_from_req(req)
+
+
+# ---------------------------------------------------------------------------
+# SCHEMATIC DESIGN PACKAGE  (on-screen sheets, PDF drawing set, DXF, Excel datasheets)
+# ---------------------------------------------------------------------------
+import schematic as _schem
+
+
+@app.get("/schematic", response_class=HTMLResponse)
+async def schematic_page(_: dict = Depends(require_login)):
+    p = STATIC / "schematic.html"
+    return p.read_text() if p.exists() else HTMLResponse("<h2>schematic.html not found</h2>", 404)
+
+
+@app.post("/api/schematic/sheets")
+async def api_schematic_sheets(req: PlantModelRequest, _: dict = Depends(require_login)):
+    m = _plant_model_from_req(req)
+    sheets = _schem.build_sheets(m)
+    return {"summary": m["summary"], "extents": m["extents"], "warnings": m["warnings"],
+            "sheets": [{"title": c.title, "kind": c.kind, "svg": _schem.to_svg(c)} for c in sheets]}
+
+
+def _schem_file(req: PlantModelRequest, ext: str, media: str, builder):
+    m = _plant_model_from_req(req)
+    name = f"PROMAN_{req.tph}TPH_{req.stages}stage_{(req.material or 'plant').replace('/', '-').replace(' ', '')}_{ {'pdf':'drawings','dxf':'GA','xlsx':'datasheets'}[ext] }.{ext}"
+    out = TMP / f"{uuid.uuid4().hex}_{name}"
+    builder(m, out)
+    return FileResponse(str(out), media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/api/schematic/pdf")
+async def api_schematic_pdf(req: PlantModelRequest, _: dict = Depends(require_login)):
+    return _schem_file(req, "pdf", "application/pdf", _schem.build_pdf)
+
+
+@app.post("/api/schematic/dxf")
+async def api_schematic_dxf(req: PlantModelRequest, _: dict = Depends(require_login)):
+    return _schem_file(req, "dxf", "application/dxf", _schem.build_dxf)
+
+
+@app.post("/api/schematic/xlsx")
+async def api_schematic_xlsx(req: PlantModelRequest, _: dict = Depends(require_login)):
+    return _schem_file(req, "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", _schem.build_xlsx)
 
 
 # ---------------------------------------------------------------------------

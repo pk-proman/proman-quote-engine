@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROMAN — Schematic Design</title>
+<style>
+:root{--bg:#0b111e;--panel:#101a2c;--line:#1f3352;--txt:#cfe0f5;--mut:#7f9bbd;--blue:#2e6fba;--amber:#f0b400}
+*{box-sizing:border-box;margin:0;padding:0}html,body{height:100%;background:var(--bg);color:var(--txt);font:13px/1.4 -apple-system,'Segoe UI',Roboto,sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:8px 14px;background:#0a1220;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:14px;font-weight:600}.sp{flex:1}
+.btn{background:#16243b;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 11px;font-size:12px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:#1c3050}.btn.pri{background:var(--amber);color:#1a1200;border-color:var(--amber);font-weight:600}
+#tabs{display:flex;gap:4px;padding:8px 14px;overflow-x:auto;border-bottom:1px solid var(--line);background:#0d1626}
+.tab{padding:5px 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:12px;white-space:nowrap;background:#12203a}.tab.on{background:var(--blue);border-color:var(--blue);color:#fff}
+#wrap{height:calc(100% - 128px);overflow:auto;padding:14px;background:#1a2538}
+#sheet{background:#fff;margin:0 auto;box-shadow:0 4px 30px #0008;transform-origin:top center}
+#sheet svg{display:block;width:100%;height:auto}
+#stats{padding:6px 14px;color:var(--mut);font-size:12px;border-bottom:1px solid var(--line)}
+.warn{color:#ffc7a3}
+#msg{padding:40px;text-align:center;color:var(--mut)}
+</style></head><body>
+<header><img src="/static/proman-logo.png" style="height:26px;background:#fff;border-radius:4px;padding:2px 6px"><h1 id="t">Schematic design</h1><span class="sp"></span>
+<button class="btn" id="zo">−</button><button class="btn" id="zi">+</button><button class="btn" id="zf">Fit</button>
+<a class="btn" href="/layout3d" id="l3">🏗️ 3D model</a>
+<button class="btn pri" id="dPdf">⬇ PDF drawing set</button><button class="btn" id="dDxf">⬇ DXF</button><button class="btn" id="dXlsx">⬇ Excel datasheets</button></header>
+<div id="stats"></div><div id="tabs"></div>
+<div id="wrap"><div id="msg">Building drawings…</div><div id="sheet" style="display:none"></div></div>
+<script>
+const $=i=>document.getElementById(i); let sheets=[],cur=0,zoom=1,REQ=null;
+function getReq(){let r=null;try{r=JSON.parse(localStorage.getItem('proman_req')||'null')}catch(e){}
+ const q=new URLSearchParams(location.search); if(q.get('tph')) r=Object.assign({},r||{},{tph:+q.get('tph'),stages:+(q.get('stages')||2),material:q.get('material')||'Granite'}); return r}
+function body(r){const b={tph:r.tph,stages:r.stages||2,material:r.material||'Granite'};
+ ['products','wsg_size','dust_suppression','client_name','ref_no','site_length_m','site_width_m','elevation_cone','elevation_prescreen','elevation_surge2','elevation_vsi','elevation_screen','spacing_jaw_to_cone','spacing_cone_to_vsi','spacing_vsi_to_screen','spacing_screen_to_stock'].forEach(k=>{if(r[k]!==undefined&&r[k]!==null&&r[k]!=='')b[k]=r[k]});return b}
+function show(i){cur=i;document.querySelectorAll('.tab').forEach((t,j)=>t.classList.toggle('on',j===i));const s=$('sheet');s.innerHTML=sheets[i].svg;s.style.display='';$('msg').style.display='none';fit()}
+function fit(){zoom=1;apply()} function apply(){$('sheet').style.width=Math.max(300,(($('wrap').clientWidth-28)*zoom))+'px'}
+$('zi').onclick=()=>{zoom*=1.25;apply()};$('zo').onclick=()=>{zoom/=1.25;apply()};$('zf').onclick=fit;
+async function dl(path){const r=await fetch(path,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(REQ)});
+ if(!r.ok){alert('Download failed ('+r.status+')');return}const b=await r.blob(),cd=r.headers.get('content-disposition')||'',fn=(cd.match(/filename="?([^";]+)/)||[,'proman_schematic'])[1];
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;a.click()}
+$('dPdf').onclick=()=>dl('/api/schematic/pdf');$('dDxf').onclick=()=>dl('/api/schematic/dxf');$('dXlsx').onclick=()=>dl('/api/schematic/xlsx');
+(async()=>{const r=getReq(); if(!r){$('msg').textContent='No quote data. Generate a quote first, then open the schematic.';return}
+ REQ=body(r);
+ const res=await fetch('/api/schematic/sheets',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(REQ)});
+ if(!res.ok){$('msg').textContent=res.status===401?'Session expired — please log in again.':'Failed to build drawings (HTTP '+res.status+')';return}
+ const d=await res.json(); sheets=d.sheets; $('t').textContent=`Schematic design — ${REQ.tph} TPH ${REQ.stages}-stage ${REQ.material}`;
+ const s=d.summary; $('stats').innerHTML=`${sheets.length} sheets · ${s.equipment_count} machines · ${s.belt_count} belts (${s.total_belt_length_m} m) · ${Math.round(s.connected_kw)} kW · footprint ${d.extents.length_m} × ${d.extents.width_m} m`+(d.warnings.length?` · <span class="warn">⚠ ${d.warnings.join(' | ')}</span>`:'');
+ $('tabs').innerHTML=sheets.map((x,i)=>`<div class="tab" data-i="${i}">${i+1}. ${x.title}</div>`).join(''); document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>show(+t.dataset.i)); show(0)})();
+window.addEventListener('resize',apply);
+</script></body></html>

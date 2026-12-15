@@ -540,7 +540,8 @@ function renderQuoteResult(d, req) {
     <button class="btn btn-green" onclick="downloadXlsx()">⬇ Price Schedule (.xlsx)</button>
     <button class="btn btn-navy" onclick="downloadDocx()">⬇ Offer Letter (.docx)</button>
     <button class="btn btn-outline" onclick="downloadDeepBom()">⬇ Deep BOM (.xlsx)</button>
-    <button class="btn btn-outline" onclick="open3DLayout()">🏗️ 3D Layout</button>
+    <button class="btn btn-outline" onclick="open3DLayout()">🏗️ 3D Layout (360°)</button>
+    <button class="btn btn-outline" onclick="openSchematic()">📐 Schematic Design</button>
     <button class="btn btn-outline" onclick="openConveyorDrawing()">📐 BC Drawings</button>
     <button class="btn btn-outline" onclick="openPFD()">📊 Process Flow Diagram</button>
   </div>
@@ -644,7 +645,15 @@ async function downloadStandaloneDocx() {
   a.click();
 }
 function open3DLayout() {
-  window.open('/static/proman_plant_layout.png', '_blank');
+  if (!lastQuoteReq) { alert('Generate a quote first, then click 3D Layout.'); return; }
+  try { localStorage.setItem('proman_req', JSON.stringify(lastQuoteReq)); } catch (e) {}
+  window.open('/layout3d', '_blank');
+}
+
+function openSchematic() {
+  if (!lastQuoteReq) { alert('Generate a quote first, then click Schematic Design.'); return; }
+  try { localStorage.setItem('proman_req', JSON.stringify(lastQuoteReq)); } catch (e) {}
+  window.open('/schematic', '_blank');
 }
 //function open3DLayout() {
 //  if (!lastQuoteReq) { alert('Generate a quote first, then click 3D Layout.'); return; }

@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROMAN — 3D Plant Viewer</title>
+<style>
+  :root { --bg:#0b111e; --panel:#101a2c; --line:#1f3352; --txt:#cfe0f5; --mut:#7f9bbd; --blue:#2e6fba; --amber:#f0b400; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; background:var(--bg); color:var(--txt); font:13px/1.4 -apple-system,'Segoe UI',Roboto,sans-serif; overflow:hidden; }
+  #app { display:grid; grid-template-columns:1fr 340px; grid-template-rows:48px 1fr; height:100%; }
+  header { grid-column:1/3; display:flex; align-items:center; gap:10px; padding:0 14px; background:#0a1220; border-bottom:1px solid var(--line); }
+  header h1 { font-size:14px; font-weight:600; white-space:nowrap; }
+  header .sub { color:var(--mut); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  header .sp { flex:1; }
+  .btn { background:#16243b; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:12px; cursor:pointer; white-space:nowrap; }
+  .btn:hover { background:#1c3050; } .btn.on { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .btn.pri { background:var(--amber); color:#1a1200; border-color:var(--amber); font-weight:600; }
+  #stage { position:relative; min-width:0; }
+  #c { width:100%; height:100%; display:block; outline:none; }
+  #toolbar { position:absolute; left:12px; top:12px; display:flex; flex-direction:column; gap:6px; }
+  #toolbar .grp { display:flex; gap:4px; background:rgba(10,18,32,.82); padding:4px; border:1px solid var(--line); border-radius:8px; backdrop-filter:blur(4px); flex-wrap:wrap; max-width:520px; }
+  #hint { position:absolute; left:12px; bottom:10px; color:var(--mut); font-size:11px; background:rgba(10,18,32,.7); padding:4px 8px; border-radius:6px; }
+  #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:var(--bg); z-index:10; flex-direction:column; gap:10px; color:var(--mut); }
+  #loading .sp2 { width:34px; height:34px; border:3px solid var(--line); border-top-color:var(--amber); border-radius:50%; animation:r 1s linear infinite; }
+  @keyframes r { to { transform:rotate(360deg); } }
+  #side { background:var(--panel); border-left:1px solid var(--line); overflow:auto; }
+  .sec { padding:12px 14px; border-bottom:1px solid var(--line); }
+  .sec h3 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); margin-bottom:8px; }
+  .kv { display:grid; grid-template-columns:1fr auto; gap:3px 8px; font-size:12px; } .kv span:nth-child(odd){ color:var(--mut); } .kv span:nth-child(even){ text-align:right; font-weight:600; }
+  .item { display:flex; gap:8px; align-items:center; padding:5px 6px; border-radius:6px; cursor:pointer; font-size:12px; }
+  .item:hover { background:#16243b; } .item.sel { background:#1a3358; }
+  .tagc { font:600 10px monospace; background:#16243b; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:var(--amber); min-width:54px; text-align:center; }
+  .warn { background:#3a1d12; border:1px solid #7a3a1a; color:#ffc7a3; border-radius:6px; padding:6px 8px; font-size:12px; margin-bottom:6px; }
+  #info { background:#0d1a2e; }
+  #info h2 { font-size:14px; margin-bottom:2px; } #info .m { color:var(--mut); margin-bottom:8px; }
+  .dl a { display:block; padding:6px 8px; margin-bottom:4px; background:#16243b; border:1px solid var(--line); border-radius:6px; color:var(--txt); text-decoration:none; font-size:12px; }
+  .dl a:hover { background:#1c3050; }
+  #tip { position:absolute; pointer-events:none; background:rgba(8,14,26,.92); border:1px solid var(--line); border-radius:6px; padding:4px 8px; font-size:12px; display:none; z-index:5; }
+  @media (max-width:900px){ #app{ grid-template-columns:1fr; grid-template-rows:48px 1fr 40%; } header{grid-column:1} #side{ border-left:0; border-top:1px solid var(--line);} }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <img src="/static/proman-logo.png" alt="PROMAN" style="height:26px;background:#fff;border-radius:4px;padding:2px 6px">
+    <h1 id="title">3D Plant Viewer</h1>
+    <span class="sub" id="subtitle"></span>
+    <span class="sp"></span>
+    <a class="btn" id="lnkSchem" href="#">📐 Schematic design</a>
+    <button class="btn pri" id="btnShot">📷 Snapshot</button>
+  </header>
+
+  <div id="stage">
+    <canvas id="c" tabindex="0"></canvas>
+    <div id="toolbar">
+      <div class="grp">
+        <button class="btn on" id="bRot" title="Slowly orbit 360°">⟳ 360° Rotate</button>
+        <button class="btn" data-view="iso">Iso</button>
+        <button class="btn" data-view="plan">Plan</button>
+        <button class="btn" data-view="front">Front</button>
+        <button class="btn" data-view="side">Side</button>
+        <button class="btn" data-view="walk">Walk-through</button>
+      </div>
+      <div class="grp">
+        <button class="btn on" data-layer="belts">Belts</button>
+        <button class="btn on" data-layer="struct">Structure</button>
+        <button class="btn on" data-layer="piles">Stockpiles</button>
+        <button class="btn on" data-layer="services">Services</button>
+        <button class="btn on" data-layer="labels">Labels</button>
+        <button class="btn on" id="bRun" title="Animate belts">Belts running</button>
+        <button class="btn" id="bDay">Dusk</button>
+      </div>
+    </div>
+    <div id="hint">Drag: orbit · Right-drag: pan · Scroll: zoom · Click equipment for details</div>
+    <div id="tip"></div>
+    <div id="loading"><div class="sp2"></div><div id="loadmsg">Building plant model…</div></div>
+  </div>
+
+  <aside id="side">
+    <div class="sec" id="info" style="display:none"></div>
+    <div class="sec"><h3>Plant summary</h3><div class="kv" id="summ"></div></div>
+    <div class="sec" id="warnSec" style="display:none"><h3>Engineering notes</h3><div id="warns"></div></div>
+    <div class="sec"><h3>Equipment</h3><div id="eqList"></div></div>
+    <div class="sec"><h3>Belt conveyors</h3><div id="beltList"></div></div>
+    <div class="sec dl"><h3>Design package</h3>
+      <a href="#" id="dlPdf">⬇ Drawing set (PDF)</a>
+      <a href="#" id="dlDxf">⬇ AutoCAD DXF (plan + elevation)</a>
+      <a href="#" id="dlXlsx">⬇ Equipment datasheets (Excel)</a>
+    </div>
+  </aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+/* =====================================================================
+   PROMAN 3D plant viewer — everything is generated from /api/plant/model
+   Coordinates: x = flow, y = up, z = lateral (metres)
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+let renderer, scene, camera, controls, sun, hemi, sky, clock = new THREE.Clock();
+let MODEL = null;
+const layers = { belts:new THREE.Group(), struct:new THREE.Group(), piles:new THREE.Group(), services:new THREE.Group(), labels:new THREE.Group(), equip:new THREE.Group(), site:new THREE.Group() };
+const pickable = [];         // meshes for raycasting
+const byId = {};             // id -> group
+const beltTex = [];          // animated belt textures
+const spinners = [];         // rotating parts
+const shaking = [];          // vibrating screens
+let running = true, dusk = false, camTween = null, logoTex = null;
+
+/* ---------------------------------------------------------- request */
+function getRequest() {
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem('proman_req') || 'null'); } catch(e) {}
+  const q = new URLSearchParams(location.search);
+  if (q.get('tph')) {                     // URL params override (shared links)
+    r = Object.assign({}, r || {}, { tph:+q.get('tph'), stages:+(q.get('stages')||2), material:q.get('material')||'Granite' });
+    if (q.get('products')) r.products = q.get('products').split('|');
+  }
+  return r;
+}
+
+/* ---------------------------------------------------------- materials */
+const M = {};
+function mk(c, r=0.55, m=0.35, extra={}) { return new THREE.MeshStandardMaterial(Object.assign({ color:c, roughness:r, metalness:m }, extra)); }
+function initMaterials() {
+  M.blue   = mk(0x1f56a8, .45, .45);   M.blueD = mk(0x143c7a, .5, .4);   M.blueL = mk(0x2f74d0, .45, .4);
+  M.yellow = mk(0xe8b400, .5, .25);    M.orange = mk(0xd4620f, .5, .3);
+  M.steel  = mk(0x6c7886, .45, .75);   M.steelD = mk(0x3c4652, .5, .7);  M.galv = mk(0x9aa6b2, .35, .8);
+  M.dark   = mk(0x1b2128, .6, .5);     M.rubber = mk(0x15181b, .9, .05);  M.black = mk(0x0c0e10, .8, .2);
+  M.liner  = mk(0x5a3a22, .8, .4);     M.red = mk(0xb8281e, .5, .3);      M.white = mk(0xe8eef5, .6, .1);
+  M.conc   = mk(0x8c8a84, .95, 0);     M.pipe = mk(0x2b79c9, .4, .5);     M.motor = mk(0x2a6b52, .45, .5);
+  M.glass  = mk(0x7fb6d8, .1, .1, { transparent:true, opacity:.55 });
+  M.grate  = mk(0x7d8794, .5, .7);
+  M.hood   = mk(0xb4bfca, .4, .6, { transparent:true, opacity:.42, side:THREE.DoubleSide });
+}
+
+/* ---------------------------------------------------------- textures */
+function canvasTex(w, h, draw, rep) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (rep) t.repeat.set(rep[0], rep[1]);
+  t.anisotropy = 8; return t;
+}
+function groundTexture() {
+  return canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#7a6a52'; g.fillRect(0,0,w,h);
+    for (let i = 0; i < 9000; i++) { const v = 90 + Math.random()*70|0; g.fillStyle = `rgba(${v+20},${v},${v-25},${Math.random()*.5})`; g.fillRect(Math.random()*w, Math.random()*h, 1+Math.random()*3, 1+Math.random()*2); }
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(60,50,38,${Math.random()*.25})`; g.beginPath(); g.ellipse(Math.random()*w, Math.random()*h, 6+Math.random()*26, 3+Math.random()*10, Math.random()*3, 0, 7); g.fill(); }
+  }, [60, 40]);
+}
+function gratingTexture() {
+  return canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#5b6672'; g.fillRect(0,0,w,h); g.strokeStyle = '#9aa6b2'; g.lineWidth = 2;
+    for (let i = 0; i <= w; i += 8) { g.beginPath(); g.moveTo(i,0); g.lineTo(i,h); g.stroke(); g.beginPath(); g.moveTo(0,i); g.lineTo(w,i); g.stroke(); } }, [1,1]);
+}
+function rockTexture(base) {
+  return canvasTex(256, 256, (g, w, h) => { g.fillStyle = base; g.fillRect(0,0,w,h);
+    for (let i = 0; i < 5000; i++) { const v = (Math.random()*90 - 45)|0; g.fillStyle = `rgba(${v>0?255:0},${v>0?255:0},${v>0?255:0},${Math.abs(v)/260})`;
+      g.beginPath(); g.arc(Math.random()*w, Math.random()*h, .8+Math.random()*2.6, 0, 7); g.fill(); } }, [4,3]);
+}
+function beltTexture() {
+  const t = canvasTex(256, 32, (g, w, h) => { g.fillStyle = '#16191c'; g.fillRect(0,0,w,h); g.fillStyle = '#272c31';
+    for (let i = 0; i < 8; i++) g.fillRect(i*32, 0, 3, h); g.fillStyle = '#20252a'; g.fillRect(0, 2, w, 2); g.fillRect(0, h-4, w, 2); });
+  t.minFilter = THREE.LinearFilter; return t;
+}
+function loadLogo() { return new Promise(res => new THREE.TextureLoader().load('/static/proman-logo.png', t => { t.anisotropy = 8; logoTex = t; res(); }, undefined, () => res())); }
+
+/* ---------------------------------------------------------- tiny builders */
+function box(p, w, h, d, mat, x=0, y=0, z=0) { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat); m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; p.add(m); return m; }
+function cyl(p, rt, rb, h, mat, x=0, y=0, z=0, seg=24) { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg), mat); m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; p.add(m); return m; }
+function beam(p, a, b, t, mat) {        // box strut between two points
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length();
+  const m = new THREE.Mesh(new THREE.BoxGeometry(t, L, t), mat); m.position.copy(A.clone().add(B).multiplyScalar(.5));
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize()); m.castShadow = true; p.add(m); return m;
+}
+function logoPlane(p, w, x, y, z, ry) {
+  if (!logoTex) return; const h = w / 3.944;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map:logoTex, transparent:true, polygonOffset:true, polygonOffsetFactor:-2 }));
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(w*1.06, h*1.18), new THREE.MeshStandardMaterial({ color:0xffffff, roughness:.6 }));
+  m.position.set(x, y, z); bg.position.set(x, y, z - Math.sign(Math.cos(ry||0)||1)*0.004); m.rotation.y = bg.rotation.y = ry||0; p.add(bg); p.add(m);
+}
+function motor(p, x, y, z, kw, axis='z') {
+  const r = 0.16 + Math.sqrt(kw)*0.028, L = 0.35 + Math.sqrt(kw)*0.07;
+  const g = new THREE.Group(); const body = cyl(g, r, r, L, M.motor, 0, 0, 0, 20); body.rotation.x = Math.PI/2;
+  const fan = cyl(g, r*.8, r*.8, .12, M.dark, 0, 0, L/2+.08, 16); fan.rotation.x = Math.PI/2;
+  for (let i = -2; i <= 2; i++) box(g, r*2.05, .018, L*.9, M.motor, 0, i*r*.34, 0);
+  box(g, r*1.8, r*.5, L*.7, M.steelD, 0, -r-.05, 0);
+  g.position.set(x, y, z); if (axis === 'x') g.rotation.y = Math.PI/2; p.add(g); return g;
+}
+function handrail(p, pts, h=1.05) {      // pts: [[x,z],...] closed polyline at y=0 local
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i+1)%pts.length], len = Math.hypot(b[0]-a[0], b[1]-a[1]), n = Math.max(1, Math.round(len/2));
+    for (let k = 0; k <= n; k++) { const x = a[0]+(b[0]-a[0])*k/n, z = a[1]+(b[1]-a[1])*k/n; box(p, .04, h, .04, M.yellow, x, h/2, z); }
+    beam(p, [a[0],h,a[1]], [b[0],h,b[1]], .04, M.yellow); beam(p, [a[0],h*.5,a[1]], [b[0],h*.5,b[1]], .03, M.yellow);
+  }
+}
+const grateTexT = [];
+
+/* ---------------------------------------------------------- machines */
+function build_hopper(e) {
+  const g = new THREE.Group(), L = e.L, W = e.W, H = e.H;
+  const f = new THREE.Mesh(new THREE.CylinderGeometry(1, .55, H, 4, 1, true).rotateY(Math.PI/4), new THREE.MeshStandardMaterial({ color:0xe0aa00, roughness:.55, metalness:.3, side:THREE.DoubleSide }));
+  f.scale.set(L*.707, 1, W*.707); f.position.y = H/2; f.castShadow = f.receiveShadow = true; g.add(f);
+  box(g, L+.2, .22, .22, M.yellow, 0, H, -W/2); box(g, L+.2, .22, .22, M.yellow, 0, H, W/2); box(g, .22, .22, W+.2, M.yellow, -L/2, H, 0); box(g, .22, .22, W+.2, M.yellow, L/2, H, 0);
+  for (let i = -2; i <= 2; i++) { box(g, .1, H*.85, .1, M.steelD, i*L/5.2, H*.45, W/2*.78); box(g, .1, H*.85, .1, M.steelD, i*L/5.2, H*.45, -W/2*.78); }
+  logoPlane(g, Math.min(L*.6, 3.6), 0, H*.55, W/2*.84 + .02, 0);
+  return g;
+}
+function build_vgf(e) {
+  const g = new THREE.Group(), L = e.L, W = e.W, H = e.H;
+  box(g, L, H*.5, W, M.orange, 0, H*.25, 0);
+  for (let i = 0; i < 14; i++) { const x = -L/2 + .3 + i*(L-.6)/13; box(g, .07, .32, W*.9, M.steelD, x, H*.5+.16, 0); }  // grizzly bars
+  box(g, L, .5, .08, M.orange, 0, H*.75, W/2); box(g, L, .5, .08, M.orange, 0, H*.75, -W/2);
+  for (const sx of [-1,1]) for (const sz of [-1,1]) cyl(g, .12, .12, .5, M.steel, sx*(L/2-.5), -.15, sz*(W/2-.1), 10);
+  motor(g, 0, H*.5+.25, W/2+.35, e.motor_kw*.5).rotation.y = 0;
+  motor(g, 0, H*.5+.25, -W/2-.35, e.motor_kw*.5);
+  shaking.push({ obj:g, amp:.004 });
+  return g;
+}
+function build_jaw(e) {
+  const g = new THREE.Group(), L = e.L, W = e.W, H = e.H;
+  box(g, L, H*.62, W*.78, M.blue, 0, H*.31, 0);                         // main frame
+  box(g, L*.86, H*.5, W*.78, M.blueL, -L*.02, H*.62+.1, 0);              // upper housing
+  box(g, L*.5, .1, W*.6, M.black, -L*.1, H*.9, 0);                        // feed opening
+  box(g, .1, H*.5, W*.78, M.liner, L*.28, H*.62, 0);                      // swing jaw plate
+  for (const s of [-1,1]) {                                                // flywheels with spokes
+    const fw = new THREE.Group(); fw.position.set(L*.52, H*.52, s*(W*.5+.12));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(H*.36, .09, 10, 40), M.steelD); fw.add(rim);
+    const hub = cyl(fw, .22, .22, .28, M.steel, 0,0,0,20); hub.rotation.x = Math.PI/2;
+    for (let k = 0; k < 6; k++) { const sp = box(fw, H*.34, .07, .1, M.steelD, 0, 0, 0); sp.position.set(Math.cos(k*Math.PI/3)*H*.17, Math.sin(k*Math.PI/3)*H*.17, 0); sp.rotation.z = k*Math.PI/3; }
+    g.add(fw); spinners.push({ obj:fw, axis:'z', speed:1.6*s });
+  }
+  box(g, L*.35, .7, W*.4, M.steelD, -L*.58, H*.2, 0); motor(g, -L*.62, H*.28, W*.28, e.motor_kw, 'x');   // motor + base
+  box(g, L*.5, .09, .55, M.yellow, 0, H*.98, W*.42);                      // walkway
+  box(g, .55, .5, W*.5, M.steelD, 0, -.05, 0);                            // discharge chute
+  logoPlane(g, Math.min(L*.62, 2.3), -L*.08, H*.34, W*.39 + .02, 0);
+  logoPlane(g, Math.min(L*.62, 2.3), -L*.08, H*.34, -W*.39 - .02, Math.PI);
+  return g;
+}
+function build_cone(e) {
+  const g = new THREE.Group(), D = e.L, H = e.H, r = D/2;
+  cyl(g, r*.78, r*.9, H*.38, M.blueD, 0, H*.19, 0, 32);                    // base
+  cyl(g, r*.82, r*.78, H*.3, M.blue, 0, H*.53, 0, 32);                     // frame
+  cyl(g, r*1.02, r*.9, H*.18, M.blueL, 0, H*.77, 0, 32);                   // bowl
+  cyl(g, r*1.06, r*1.06, .12, M.steelD, 0, H*.88, 0, 32);                  // adjustment ring
+  cyl(g, r*.78, r*1.0, H*.22, M.steel, 0, H*.99, 0, 32);                   // feed hopper
+  cyl(g, r*.55, r*.55, .08, M.black, 0, H*1.1, 0, 24);
+  for (let k = 0; k < 8; k++) { const a = k*Math.PI/4; box(g, .07, .26, .07, M.steelD, Math.cos(a)*r*1.06, H*.88, Math.sin(a)*r*1.06); }
+  const cs = cyl(g, .26, .26, r*1.1, M.steelD, r*.9, H*.3, 0, 18); cs.rotation.z = Math.PI/2;       // countershaft housing
+  motor(g, r*1.9, H*.28, 0, e.motor_kw, 'x'); box(g, r*.9, .2, .9, M.steelD, r*1.9, H*.08, 0);
+  box(g, 1.2, 1.1, .8, M.steel, -r*1.3, .55, r*.5); cyl(g, .09, .09, 1.4, M.pipe, -r*1.1, .5, r*.5, 8);   // HPU
+  logoPlane(g, Math.min(D*.8, 2.4), 0, H*.45, r*.8 + .02, 0);
+  logoPlane(g, Math.min(D*.8, 2.4), 0, H*.45, -r*.8 - .02, Math.PI);
+  return g;
+}
+function build_vsi(e) {
+  const g = new THREE.Group(), D = e.L, H = e.H, r = D/2;
+  cyl(g, r*.9, r, H*.6, M.blue, 0, H*.3, 0, 32);
+  cyl(g, r*1.05, r*1.05, H*.18, M.blueL, 0, H*.69, 0, 32);
+  cyl(g, r*.45, r*.65, H*.22, M.blueD, 0, H*.89, 0, 28);                   // lid cone
+  cyl(g, r*.2, r*.2, H*.35, M.steelD, 0, H*1.15, 0, 14);                   // feed tube
+  box(g, r*1.4, .5, .6, M.steelD, 0, H*1.05, r*.9); motor(g, 0, H*1.25, r*.9, e.motor_kw, 'x'); motor(g, r*.4, H*1.25, -r*.9, e.motor_kw, 'x');
+  box(g, r*.8, .3, r*.8, M.steelD, 0, -.05, 0);
+  logoPlane(g, Math.min(D*.9, 1.9), 0, H*.4, r*.97 + .02, 0);
+  return g;
+}
+function build_screen(e) {
+  const g = new THREE.Group(), L = e.L, W = e.W, H = e.H;
+  const body = new THREE.Group(); body.rotation.z = -0.35;                 // ~20° inclined deck
+  body.position.set(0, H*.55, 0); g.add(body);
+  box(body, L, H*.55, W, M.blue, 0, 0, 0);
+  box(body, L*1.02, H*.1, .1, M.blueD, 0, -H*.18, W/2+.05); box(body, L*1.02, H*.1, .1, M.blueD, 0, -H*.18, -W/2-.05);
+  const decks = Math.min(5, (e.specs.match(/(\d)-deck/)||[0,3])[1]|0 || 3);
+  for (let i = 0; i < decks; i++) box(body, L*.94, .05, W*.96, M.grate, 0, -H*.2 + i*H*.16, 0);
+  box(body, .5, .35, W*1.1, M.steelD, 0, H*.34, 0);                        // vibrator beam
+  motor(body, 0, H*.34 + .3, W*.42, e.motor_kw, 'x'); motor(body, 0, H*.34 + .3, -W*.42, e.motor_kw, 'x');
+  for (let i = 0; i < decks; i++) box(body, .5, .28, W*.8, M.steelD, L*.5 + .2, -H*.22 + i*H*.16, 0);   // discharge chutes
+  for (const sx of [-1,1]) for (const sz of [-1,1]) { const sp = cyl(g, .13, .13, H*.6, M.red, sx*L*.38, H*.2, sz*(W/2-.15), 10); }
+  logoPlane(body, Math.min(L*.5, 2.2), -L*.05, 0, W/2 + .12, 0);
+  logoPlane(body, Math.min(L*.5, 2.2), -L*.05, 0, -W/2 - .12, Math.PI);
+  shaking.push({ obj:body, amp:.003 });
+  return g;
+}
+function build_bin(e) {
+  const g = new THREE.Group(), L = e.L, W = e.W, H = e.H;
+  box(g, L, H*.55, W, M.steel, 0, H*.725, 0);
+  const f = new THREE.Mesh(new THREE.CylinderGeometry(1, .3, H*.45, 4, 1, true).rotateY(Math.PI/4), new THREE.MeshStandardMaterial({ color:0x6c7886, roughness:.5, metalness:.7, side:THREE.DoubleSide }));
+  f.scale.set(L*.707, 1, W*.707); f.position.y = H*.225; f.castShadow = true; g.add(f);
+  box(g, L+.1, .12, W+.1, M.steelD, 0, H, 0);
+  for (const a of [-1,1]) for (const b of [-1,1]) box(g, .14, .9, .14, M.steelD, a*L*.42, H*.5, b*W*.42);
+  logoPlane(g, Math.min(L*.7, 1.8), 0, H*.7, W/2 + .02, 0);
+  return g;
+}
+function build_feeder(e) {
+  const g = new THREE.Group(), L = e.L, W = e.W, H = e.H;
+  box(g, L, H*.5, W, M.blue, 0, H*.4, 0); box(g, L*.9, .06, W*.9, M.grate, 0, H*.68, 0);
+  for (const sx of [-1,1]) for (const sz of [-1,1]) cyl(g, .1, .1, .35, M.red, sx*L*.4, .1, sz*W*.4, 10);
+  motor(g, 0, H*.9, W/2 + .3, e.motor_kw*.5); shaking.push({ obj:g, amp:.002 });
+  return g;
+}
+const BUILDERS = { HOPPER:build_hopper, VGF:build_vgf, JAW:build_jaw, CONE:build_cone, VSI:build_vsi, SCREEN:build_screen, BIN:build_bin, FEEDER:build_feeder };
+
+/* ---------------------------------------------------------- belts */
+function build_belt(b) {
+  const root = new THREE.Group(), S = new THREE.Vector3(...b.start), E = new THREE.Vector3(...b.end);
+  const d = E.clone().sub(S), horiz = Math.hypot(d.x, d.z), len = d.length(), w = b.width_mm/1000;
+  root.position.copy(S); root.rotation.y = Math.atan2(-d.z, d.x);
+  const inc = new THREE.Group(); inc.rotation.z = Math.atan2(d.y, horiz); root.add(inc);
+  // carrying belt (troughed, animated)
+  const bt = beltTexture(); bt.repeat.set(len/1.2, 1); beltTex.push(bt);
+  const mBelt = new THREE.MeshStandardMaterial({ map:bt, roughness:.9, metalness:.05 });
+  const cw = w*.46, ww = w*.27, ang = 0.5;
+  const c = new THREE.Mesh(new THREE.BoxGeometry(len, .035, cw), mBelt); c.position.set(len/2, .0, 0); inc.add(c);
+  for (const s of [-1,1]) { const wg = new THREE.Mesh(new THREE.BoxGeometry(len, .035, ww), mBelt); wg.position.set(len/2, Math.sin(ang)*ww/2, s*(cw/2 + Math.cos(ang)*ww/2)); wg.rotation.x = -s*ang; inc.add(wg); }
+  box(inc, len, .03, w, M.rubber, len/2, -.62, 0);                          // return belt
+  for (const s of [-1,1]) { box(inc, len, .2, .1, M.blueD, len/2, -.3, s*(w/2+.2)); box(inc, len, .05, .3, M.blueD, len/2, -.4, s*(w/2+.3)); }
+  // troughing idlers (instanced)
+  const n = Math.max(2, Math.floor(len/1.2)), rg = new THREE.CylinderGeometry(.065, .065, cw*.98, 10).rotateX(Math.PI/2), rg2 = new THREE.CylinderGeometry(.065, .065, ww*.98, 10).rotateX(Math.PI/2);
+  const iC = new THREE.InstancedMesh(rg, M.steel, n), iL = new THREE.InstancedMesh(rg2, M.steel, n), iR = new THREE.InstancedMesh(rg2, M.steel, n), dm = new THREE.Object3D();
+  for (let i = 0; i < n; i++) {
+    const x = (i+.5)*len/n;
+    dm.position.set(x, -.06, 0); dm.rotation.set(0,0,0); dm.updateMatrix(); iC.setMatrixAt(i, dm.matrix);
+    for (const [im, s] of [[iL,-1],[iR,1]]) { dm.position.set(x, -.06 + Math.sin(ang)*ww/2, s*(cw/2 + Math.cos(ang)*ww/2)); dm.rotation.set(-s*ang,0,0); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix); }
+  }
+  [iC,iL,iR].forEach(m => { m.castShadow = true; inc.add(m); });
+  const nr = Math.max(2, Math.floor(len/3)), rr = new THREE.InstancedMesh(new THREE.CylinderGeometry(.06,.06,w*.98,8).rotateX(Math.PI/2), M.steel, nr);
+  for (let i = 0; i < nr; i++) { dm.position.set((i+.5)*len/nr, -.58, 0); dm.rotation.set(0,0,0); dm.updateMatrix(); rr.setMatrixAt(i, dm.matrix); } inc.add(rr);
+  // pulleys + drive
+  const head = cyl(inc, .42, .42, w+.1, M.steelD, len, 0, 0, 24); head.rotation.x = Math.PI/2;
+  const tail = cyl(inc, .3, .3, w+.1, M.steel, 0, 0, 0, 18); tail.rotation.x = Math.PI/2;
+  box(inc, .7, .5, .6, M.blueD, len-.2, -.5, w/2 + .75); motor(inc, len-.2, -.2, w/2 + 1.25, b.drive_kw, 'z');
+  // walkway + handrail (one side)
+  const wz = -(w/2 + .75);
+  const wk = box(inc, len, .04, .8, M.grate, len/2, -.35, wz);
+  const nh = Math.max(2, Math.floor(len/2.4));
+  for (let i = 0; i <= nh; i++) box(inc, .04, 1.0, .04, M.yellow, i*len/nh, .15, wz - .38);
+  box(inc, len, .04, .04, M.yellow, len/2, .65, wz - .38); box(inc, len, .03, .03, M.yellow, len/2, .3, wz - .38);
+  // dust hood (half-pipe cover)
+  if (b.kind !== 'product' || len > 12) {
+    const hood = new THREE.Mesh(new THREE.CylinderGeometry(w*.5 + .12, w*.5 + .12, len, 18, 1, true, 0, Math.PI).rotateZ(Math.PI/2), M.hood);
+    hood.position.set(len/2, .08, 0); hood.scale.set(1, .6, 1); inc.add(hood);
+  }
+  root.userData = { id:b.id }; root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.userData.pid = b.id; pickable.push(o); } });
+  // trestles (world-aligned columns to ground)
+  const tr = new THREE.Group(), ux = d.x/horiz || 1, uz = d.z/horiz || 0, nx = -uz, nz = ux;
+  const nt = b.trestles;
+  for (let i = 0; i <= nt; i++) {
+    const t = i/nt, px = S.x + d.x*t, py = S.y + d.y*t - .75, pz = S.z + d.z*t;
+    if (py < 0.6) continue;
+    for (const s of [-1,1]) { box(tr, .22, py, .22, M.blueD, px + nx*s*(w/2+.35), py/2, pz + nz*s*(w/2+.35)); }
+    const cb = box(tr, .12, .14, w + .9, M.blueD, px, py, pz); cb.rotation.y = Math.atan2(nx, nz) ;
+    if (py > 3) { const q = [px + nx*(w/2+.35), 0, pz + nz*(w/2+.35)], q2 = [px - nx*(w/2+.35), py, pz - nz*(w/2+.35)]; beam(tr, q, q2, .06, M.steelD); beam(tr, [q2[0],0,q2[2]], [q[0],py,q[2]], .06, M.steelD); }
+  }
+  tr.userData.struct = true; layers.struct.add(tr);
+  return root;
+}
+
+/* ---------------------------------------------------------- platforms / structure */
+function build_platform(s) {
+  const g = new THREE.Group(), L = s.L, W = s.W, y = s.elev;
+  const gt = gratingTexture(); gt.repeat.set(L*2, W*2);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(L, .1, W), new THREE.MeshStandardMaterial({ map:gt, roughness:.5, metalness:.6 })); deck.position.set(L/2, y, W/2); deck.castShadow = deck.receiveShadow = true; g.add(deck);
+  box(g, L, .22, .1, M.blueD, L/2, y-.15, 0); box(g, L, .22, .1, M.blueD, L/2, y-.15, W); box(g, .1, .22, W, M.blueD, 0, y-.15, W/2); box(g, .1, .22, W, M.blueD, L, y-.15, W/2);
+  const nx = s.cols_x, nz = s.cols_z, X = i => L*i/(nx-1), Z = j => W*j/(nz-1);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { if (i && i < nx-1 && j && j < nz-1) continue; box(g, .26, y, .26, M.blueD, X(i), y/2, Z(j)); }
+  for (const j of [0, nz-1]) for (let i = 0; i < nx-1; i++) if (y > 2.5) { beam(g, [X(i),.2,Z(j)], [X(i+1),y*.95,Z(j)], .07, M.steelD); beam(g, [X(i+1),.2,Z(j)], [X(i),y*.95,Z(j)], .07, M.steelD); }
+  for (const i of [0, nx-1]) for (let j = 0; j < nz-1; j++) if (y > 2.5) beam(g, [X(i),.2,Z(j)], [X(i),y*.95,Z(j+1)], .07, M.steelD);
+  if (y > 2.5) for (const lv of [y*.5]) { box(g, L, .12, .12, M.blueD, L/2, lv, 0); box(g, L, .12, .12, M.blueD, L/2, lv, W); }
+  const hr = new THREE.Group(); hr.position.y = y + .05; handrail(hr, [[0,0],[L,0],[L,W],[0,W]]); g.add(hr);
+  // stair along long side
+  const rise = y, steps = Math.max(4, Math.round(rise/.2)), run = .26, sw = .9, sgn = s.stair_side;
+  const sg = new THREE.Group(); sg.position.set(L*.15, 0, sgn > 0 ? 0 : W); const zdir = sgn > 0 ? -1 : 1;
+  for (let k = 0; k < steps; k++) box(sg, run, .05, sw, M.grate, k*run + run/2, (k+1)*rise/steps, zdir*(sw/2 + .1));
+  const sl = Math.hypot(steps*run, rise), sa = Math.atan2(rise, steps*run);
+  for (const o of [.0, sw+.2]) { const st = box(sg, sl, .22, .06, M.blueD, steps*run/2, rise/2, zdir*(o + .0)); st.rotation.z = sa; }
+  const sh = new THREE.Group(); sh.position.set(0, 0, zdir*(sw + .2)); for (let k = 0; k <= steps; k += 3) box(sh, .04, 1, .04, M.yellow, k*run, (k)*rise/steps + .5, 0);
+  const rl = box(sh, sl, .04, .04, M.yellow, steps*run/2, rise/2 + 1, 0); rl.rotation.z = sa; sg.add(sh);
+  g.add(sg);
+  g.position.set(s.x0, 0, s.z0); g.userData.struct = true; return g;
+}
+function build_ramp(s) {
+  const sh = new THREE.Shape(); sh.moveTo(0,0); sh.lineTo(s.L, 0); sh.lineTo(s.L, s.elev); sh.lineTo(0, 0);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth:s.W, bevelEnabled:false });
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color:0x8a7456, roughness:1 })); m.position.set(s.x0, 0, s.z0); m.castShadow = m.receiveShadow = true;
+  const g = new THREE.Group(); g.add(m);
+  for (let i = 0; i < 6; i++) box(g, .3, .5, .3, M.red, s.x0 + s.L*(i+.5)/6, s.elev*(i+.5)/6 + .25, s.z0 - .4);
+  const wall = box(g, .5, .6, s.W+1, M.conc, s.x0 + s.L + .25, s.elev + .3, s.z0 + s.W/2);   // dump bund wall
+  return g;
+}
+
+/* ---------------------------------------------------------- stockpiles / services */
+function build_pile(p) {
+  const g = new THREE.Group(), geo = new THREE.ConeGeometry(p.r, p.h, 56, 14, true), pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), a = Math.atan2(z, x), rr = Math.hypot(x, z);
+    const n = (Math.sin(a*7 + y*1.3)*.5 + Math.sin(a*13 - y*2.1)*.3 + Math.sin(a*3 + y)*.6) * .09; const k = 1 + n*(y > -p.h/2 + .1 ? 1 : 0);
+    pos.setXYZ(i, x*k, y + (rr > 0 ? n*.4 : 0), z*k); } geo.computeVertexNormals();
+  const tone = p.fines ? '#9a8660' : ['#8f8f8a','#9b8f7d','#7f8791','#a89a84','#8a8f86','#b0a58f'][(Math.abs(p.id.charCodeAt(p.id.length-1)) % 6)];
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map:rockTexture(tone), roughness:1, metalness:0, flatShading:true, side:THREE.DoubleSide }));
+  m.position.y = p.h/2; m.castShadow = m.receiveShadow = true; g.add(m);
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(p.r*1.03, p.r*1.08, .25, 40), new THREE.MeshStandardMaterial({ color:new THREE.Color(tone).multiplyScalar(.8), roughness:1 })); skirt.position.y = .12; g.add(skirt);
+  g.position.set(p.x, 0, p.z); g.userData.id = p.id; m.userData.pid = p.id; skirt.userData.pid = p.id; pickable.push(m, skirt); return g;
+}
+function build_service(s) {
+  const g = new THREE.Group();
+  if (s.type === 'mcc') {
+    box(g, s.L, s.H, s.W, M.white, s.L/2, s.H/2 + .4, s.W/2); box(g, s.L + .2, .12, s.W + .2, M.steelD, s.L/2, s.H + .46, s.W/2);
+    box(g, s.L, .4, s.W, M.conc, s.L/2, .2, s.W/2);
+    for (let i = 0; i < 4; i++) box(g, .9, 2.0, .06, M.blueD, 1 + i*2.1, 1.5, s.W + .03);
+    box(g, 1.1, .6, .06, M.glass, s.L - 1.1, 2.0, s.W + .03);
+    logoPlane(g, 2.6, s.L*.5, s.H*.9, s.W + .05, 0);
+  } else if (s.type === 'transformer') {
+    box(g, s.L, s.H*.7, s.W, M.steelD, s.L/2, s.H*.35 + .3, s.W/2); box(g, s.L*.9, .3, s.W*.9, M.conc, s.L/2, .15, s.W/2);
+    for (let i = 0; i < 12; i++) box(g, .05, s.H*.55, s.W*.8, M.steel, 0.12 + i*s.L/12, s.H*.4 + .3, s.W/2);
+    for (let i = 0; i < 3; i++) cyl(g, .08, .12, .5, M.white, s.L*(.25 + i*.25), s.H*.7 + .55, s.W/2, 10);
+  } else if (s.type === 'tank') {
+    cyl(g, s.L/2, s.L/2, s.H, mk(0x2b79c9, .5, .4), s.L/2, s.H/2, s.W/2, 32); cyl(g, s.L/2, s.L*.4, .4, M.blueD, s.L/2, s.H + .2, s.W/2, 32);
+    box(g, 1.2, .8, .9, M.motor, s.L + 1.4, .5, s.W/2); cyl(g, .07, .07, 2, M.pipe, s.L + .6, .9, s.W/2, 8).rotation.z = Math.PI/2;
+  } else if (s.type === 'dust') {
+    const mm = new THREE.MeshStandardMaterial({ color:0x2b79c9, roughness:.4 });
+    (s.points || []).forEach(p => { const n = new THREE.Mesh(new THREE.SphereGeometry(.12, 10, 8), mm); n.position.set(p.x, p.y, p.z); g.add(n);
+      cyl(g, .04, .04, 1.0, M.pipe, p.x, p.y - .5, p.z, 8);
+      const mist = new THREE.Mesh(new THREE.ConeGeometry(.7, 1.3, 14, 1, true), new THREE.MeshBasicMaterial({ color:0xbfdcf5, transparent:true, opacity:.14, depthWrite:false, side:THREE.DoubleSide })); mist.position.set(p.x, p.y - 1.2, p.z); mist.rotation.x = Math.PI; g.add(mist); });
+    g.userData.noPos = true;
+  } else if (s.type === 'wsg') {
+    box(g, s.L, 1.4, s.W, M.blue, s.L/2, 2.4, s.W/2); cyl(g, s.W*.35, s.W*.35, s.L*.9, M.steel, s.L/2, 2.6, s.W/2, 20).rotation.z = Math.PI/2; for (const x of [.5, s.L-.5]) for (const z of [.5, s.W-.5]) box(g, .2, 2.0, .2, M.blueD, x, 1, z);
+  }
+  if (!g.userData.noPos) g.position.set(s.x0, 0, s.z - s.W/2);
+  g.userData.id = s.id; g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.pid = s.id; pickable.push(o); } });
+  return g;
+}
+
+/* ---------------------------------------------------------- environment */
+function buildEnvironment(ext) {
+  const cx = (ext.x_min + ext.x_max)/2, cz = (ext.z_min + ext.z_max)/2, size = Math.max(ext.length_m, ext.width_m) * 3.2;
+  const gt = groundTexture(); gt.repeat.set(size/25, size/25);
+  const gnd = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ map:gt, roughness:1, metalness:0 }));
+  gnd.rotation.x = -Math.PI/2; gnd.position.set(cx, 0, cz); gnd.receiveShadow = true; layers.site.add(gnd);
+  // compacted plant pad
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(ext.length_m, ext.width_m), new THREE.MeshStandardMaterial({ color:0x6f6a60, roughness:1 }));
+  pad.rotation.x = -Math.PI/2; pad.position.set(cx, .02, cz); pad.receiveShadow = true; layers.site.add(pad);
+  // access road
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(ext.length_m*1.2, 8), new THREE.MeshStandardMaterial({ color:0x4e4a44, roughness:1 })); road.rotation.x = -Math.PI/2; road.position.set(cx, .03, ext.z_max - 4); road.receiveShadow = true; layers.site.add(road);
+  for (let x = ext.x_min; x < ext.x_max; x += 6) box(layers.site, 2.4, .02, .18, M.white, x, .05, ext.z_max - 4);
+  // fence
+  const fz = [ext.z_min, ext.z_max], fx = [ext.x_min, ext.x_max], fm = new THREE.MeshStandardMaterial({ color:0x6a7a6a, roughness:.7, metalness:.6 });
+  const post = new THREE.InstancedMesh(new THREE.BoxGeometry(.1, 2, .1), fm, 400); let pi = 0; const dm = new THREE.Object3D();
+  const run = (x1, z1, x2, z2) => { const L = Math.hypot(x2-x1, z2-z1), n = Math.floor(L/5); for (let i = 0; i <= n && pi < 400; i++) { dm.position.set(x1 + (x2-x1)*i/n, 1, z1 + (z2-z1)*i/n); dm.updateMatrix(); post.setMatrixAt(pi++, dm.matrix); }
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(L, 1.8), new THREE.MeshStandardMaterial({ color:0x8a9a8a, wireframe:true, transparent:true, opacity:.35, side:THREE.DoubleSide })); m.position.set((x1+x2)/2, 1.1, (z1+z2)/2); m.rotation.y = Math.atan2(-(z2-z1), x2-x1); layers.site.add(m); };
+  run(fx[0], fz[0], fx[1], fz[0]); run(fx[1], fz[0], fx[1], fz[1]); run(fx[1], fz[1], fx[0], fz[1]); run(fx[0], fz[1], fx[0], fz[0]);
+  post.count = pi; layers.site.add(post);
+  // surrounding hills
+  const hm = new THREE.MeshStandardMaterial({ color:0x4f6a4a, roughness:1, flatShading:true });
+  for (let i = 0; i < 14; i++) { const a = i/14*Math.PI*2, R = size*.46, h = 20 + (i*37 % 28), r = 40 + (i*53 % 40);
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), hm); hill.position.set(cx + Math.cos(a)*R, h/2 - 2, cz + Math.sin(a)*R); hill.rotation.y = i; layers.site.add(hill); }
+  // sky dome
+  const sk = new THREE.Mesh(new THREE.SphereGeometry(size*1.4, 32, 16), new THREE.ShaderMaterial({ side:THREE.BackSide, depthWrite:false,
+    uniforms:{ top:{ value:new THREE.Color(0x3f78c4) }, bot:{ value:new THREE.Color(0xcfe3f2) } },
+    vertexShader:'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader:'uniform vec3 top; uniform vec3 bot; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y*1.4, 0.0, 1.0); gl_FragColor = vec4(mix(bot, top, pow(h, .7)), 1.0); }' }));
+  sk.position.set(cx, 0, cz); sky = sk; scene.add(sk);
+  return { cx, cz, size };
+}
+function setDusk(on) {
+  dusk = on; $('bDay').classList.toggle('on', on); $('bDay').textContent = on ? 'Day' : 'Dusk';
+  const u = sky.material.uniforms;
+  if (on) { u.top.value.set(0x1a2a52); u.bot.value.set(0xf0a068); sun.color.set(0xffb070); sun.intensity = 1.5; hemi.intensity = .35; scene.fog.color.set(0xb88a6a); sun.position.set(MODEL_C.cx - 80, 28, MODEL_C.cz + 40); }
+  else { u.top.value.set(0x3f78c4); u.bot.value.set(0xcfe3f2); sun.color.set(0xfff4e0); sun.intensity = 1.9; hemi.intensity = .75; scene.fog.color.set(0xcfe3f2); sun.position.set(MODEL_C.cx + 60, 110, MODEL_C.cz + 70); }
+}
+let MODEL_C = { cx:0, cz:0 };
+
+/* ---------------------------------------------------------- labels */
+function labelSprite(tag, text) {
+  const c = document.createElement('canvas'); c.width = 384; c.height = 96; const g = c.getContext('2d');
+  g.fillStyle = 'rgba(8,16,30,.88)'; g.strokeStyle = '#f0b400'; g.lineWidth = 3; g.beginPath(); g.roundRect ? g.roundRect(4,4,376,88,12) : g.rect(4,4,376,88); g.fill(); g.stroke();
+  g.fillStyle = '#f0b400'; g.font = 'bold 30px monospace'; g.fillText(tag, 16, 38); g.fillStyle = '#e6f0fb'; g.font = '22px sans-serif'; g.fillText(text.length > 30 ? text.slice(0,29)+'…' : text, 16, 72);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(c), depthTest:false, transparent:true })); sp.scale.set(8, 2, 1); sp.renderOrder = 10; return sp;
+}
+
+/* ---------------------------------------------------------- scene assembly */
+function buildPlant(m) {
+  Object.values(layers).forEach(l => scene.add(l));
+  MODEL_C = buildEnvironment(m.extents);
+  m.equipment.forEach(e => {
+    const fn = BUILDERS[e.category] || build_bin, g = fn(e), root = new THREE.Group();
+    root.add(g); root.position.set(e.cx, e.elev, e.z); root.userData.id = e.id; root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.pid = e.id; pickable.push(o); } });
+    layers.equip.add(root); byId[e.id] = root;
+    const lb = labelSprite(e.tag, e.label); lb.position.set(e.cx, e.elev + e.H + 3.2, e.z); layers.labels.add(lb);
+  });
+  m.belts.forEach(b => { const g = build_belt(b); layers.belts.add(g); byId[b.id] = g;
+    const mid = [(b.start[0]+b.end[0])/2, (b.start[1]+b.end[1])/2 + 2.2, (b.start[2]+b.end[2])/2];
+    const lb = labelSprite(b.id, b.length_m + ' m · ' + b.width_mm + ' mm'); lb.scale.set(5.6, 1.4, 1); lb.position.set(...mid); layers.labels.add(lb); });
+  m.structures.forEach(s => { const g = s.type === 'ramp' ? build_ramp(s) : build_platform(s); layers.struct.add(g); });
+  m.stockpiles.forEach(p => { const g = build_pile(p); layers.piles.add(g); byId[p.id] = g;
+    const lb = labelSprite(p.id, p.label); lb.position.set(p.x, p.h + 3.5, p.z); layers.labels.add(lb); });
+  m.services.forEach(s => { const g = build_service(s); layers.services.add(g); byId[s.id] = g; });
+}
+
+/* ---------------------------------------------------------- UI */
+function fmtKV(o) { return Object.entries(o).map(([k,v]) => `<span>${k}</span><span>${v}</span>`).join(''); }
+function fillUI(m) {
+  const p = m.params, s = m.summary, e = m.extents;
+  $('title').textContent = `${p.tph} TPH · ${p.stages}-stage · ${p.material}`;
+  $('subtitle').textContent = (p.client_name ? p.client_name + ' · ' : '') + (p.ref_no || '');
+  $('summ').innerHTML = fmtKV({ 'Plant length': e.length_m + ' m', 'Plant width': e.width_m + ' m', 'Max height': e.max_height_m + ' m', 'Machines': s.equipment_count, 'Belt conveyors': s.belt_count,
+    'Total belt length': s.total_belt_length_m + ' m', 'Belt width': s.belt_width_mm + ' mm', 'Connected load': Math.round(s.connected_kw) + ' kW', 'MCC': s.mcc_kva + ' kVA', 'Equipment wt': s.equipment_weight_t + ' t', 'Structural steel': s.structural_steel_mt + ' MT', 'Stockpiles': m.stockpiles.length });
+  if (m.warnings.length) { $('warnSec').style.display = ''; $('warns').innerHTML = m.warnings.map(w => `<div class="warn">⚠ ${w}</div>`).join(''); }
+  $('eqList').innerHTML = m.equipment.map(e => `<div class="item" data-id="${e.id}"><span class="tagc">${e.tag}</span><span>${e.label}</span></div>`).join('') +
+    m.services.filter(s => s.type !== 'dust').map(s => `<div class="item" data-id="${s.id}"><span class="tagc">${s.id}</span><span>${s.label}</span></div>`).join('');
+  $('beltList').innerHTML = m.belts.map(b => `<div class="item" data-id="${b.id}"><span class="tagc">${b.id}</span><span>${b.purpose}<br><small style="color:var(--mut)">${b.length_m} m · ${b.incline_deg}° · ${b.drive_kw} kW</small></span></div>`).join('');
+  document.querySelectorAll('.item').forEach(el => el.onclick = () => select(el.dataset.id, true));
+  const qs = 'tph=' + p.tph + '&stages=' + p.stages + '&material=' + encodeURIComponent(p.material);
+  $('lnkSchem').href = '/schematic?' + qs;
+  const dl = (id, path) => $(id).onclick = ev => { ev.preventDefault(); postDownload(path); };
+  dl('dlPdf', '/api/schematic/pdf'); dl('dlDxf', '/api/schematic/dxf'); dl('dlXlsx', '/api/schematic/xlsx');
+}
+async function postDownload(path) {
+  const r = await fetch(path, { method:'POST', credentials:'include', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(REQ) });
+  if (!r.ok) { alert('Download failed: ' + r.status); return; }
+  const b = await r.blob(), cd = r.headers.get('content-disposition') || '', fn = (cd.match(/filename="?([^";]+)/) || [,'proman_schematic'])[1];
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = fn; a.click();
+}
+let selId = null, selBox = null;
+function select(id, fly) {
+  selId = id; if (selBox) { scene.remove(selBox); selBox = null; }
+  const g = byId[id]; if (g) { selBox = new THREE.BoxHelper(g, 0xf0b400); scene.add(selBox); }
+  document.querySelectorAll('.item').forEach(el => el.classList.toggle('sel', el.dataset.id === id));
+  const m = MODEL, eq = m.equipment.find(e => e.id === id), bl = m.belts.find(b => b.id === id), sp = m.stockpiles.find(s => s.id === id), sv = m.services.find(s => s.id === id), info = $('info');
+  let html = '';
+  if (eq) html = `<h2>${eq.tag} — ${eq.label}</h2><div class="m">${eq.model}</div><div class="kv">${fmtKV({ 'Size L×W×H': `${eq.L.toFixed(1)} × ${eq.W.toFixed(1)} × ${eq.H.toFixed(1)} m`, 'Base elevation': eq.elev + ' m', 'Weight': eq.weight_t + ' t', 'Motor': `${eq.motor_qty} × ${eq.motor_kw} kW (${eq.motor_hp} HP)`, 'Drive': eq.motor_type, 'Starter': eq.starter, 'Stage': eq.stage })}</div><div class="m" style="margin-top:8px">${eq.specs || ''}</div>`;
+  else if (bl) html = `<h2>${bl.id} — ${bl.purpose}</h2><div class="m">${bl.frm} → ${bl.to}</div><div class="kv">${fmtKV({ 'Length': bl.length_m + ' m', 'Lift': bl.lift_m + ' m', 'Incline': bl.incline_deg + '°', 'Belt width': bl.width_mm + ' mm', 'Speed': bl.speed_mps + ' m/s', 'Capacity': bl.capacity_tph + ' t/h', 'Drive': bl.drive_kw + ' kW', 'Carry idlers': bl.carry_idlers, 'Return idlers': bl.return_idlers, 'Belt length (loop)': bl.belt_len_m + ' m', 'Trestles': bl.trestles })}</div>`;
+  else if (sp) html = `<h2>${sp.id} — ${sp.label}</h2><div class="kv">${fmtKV({ 'Height': sp.h + ' m', 'Base radius': sp.r + ' m', 'Volume': sp.vol_m3 + ' m³', 'Capacity': sp.cap_t + ' t' })}</div>`;
+  else if (sv) html = `<h2>${sv.id}</h2><div class="m">${sv.label}</div>`;
+  info.style.display = html ? '' : 'none'; info.innerHTML = html;
+  if (fly && g) { const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()).length();
+    tweenTo(c.clone().add(new THREE.Vector3(s*.9 + 8, s*.5 + 5, s*.9 + 8)), c); }
+}
+function tweenTo(pos, tgt) { camTween = { t:0, p0:camera.position.clone(), p1:pos, t0:controls.target.clone(), t1:tgt }; }
+function setView(v) {
+  const e = MODEL.extents, cx = (e.x_min + e.x_max)/2, cz = (e.z_min + e.z_max)/2, L = e.length_m, W = e.width_m, tg = new THREE.Vector3(cx, 4, cz);
+  const views = { iso:[cx + L*.12, L*.38 + 20, cz + Math.max(W, L*.45)*1.05 + 25], plan:[cx, L*.85 + 40, cz + .01], front:[cx, 8, cz + L*.8 + 30], side:[e.x_max + L*.55, 12, cz], walk:[e.x_min + L*.25, 3.2, e.z_max - 12] };
+  if (v === 'walk') tweenTo(new THREE.Vector3(...views.walk), new THREE.Vector3(cx - L*.1, 6, cz)); else tweenTo(new THREE.Vector3(...views[v]), tg);
+  controls.autoRotate = false; $('bRot').classList.remove('on');
+}
+
+/* ---------------------------------------------------------- picking */
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let downAt = null;
+function pick(ev) { const r = renderer.domElement.getBoundingClientRect(); mouse.set(((ev.clientX - r.left)/r.width)*2 - 1, -((ev.clientY - r.top)/r.height)*2 + 1); ray.setFromCamera(mouse, camera);
+  const h = ray.intersectObjects(pickable, false); return h.length ? h[0].object.userData.pid : null; }
+
+/* ---------------------------------------------------------- loop */
+function animate() {
+  requestAnimationFrame(animate); const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
+  if (running) { beltTex.forEach(b => b.offset.x -= dt*1.2); spinners.forEach(s => { s.obj.rotation.z += dt*s.speed*2; });
+    shaking.forEach(s => { const u = s.obj.userData; if (u.bx === undefined) { u.bx = s.obj.position.x; u.by = s.obj.position.y; } s.obj.position.x = u.bx + Math.sin(t*75)*s.amp; s.obj.position.y = u.by + Math.sin(t*90)*s.amp*.6; }); }
+  if (camTween) { camTween.t = Math.min(1, camTween.t + dt/1.1); const k = camTween.t < .5 ? 2*camTween.t*camTween.t : 1 - Math.pow(-2*camTween.t + 2, 2)/2;
+    camera.position.lerpVectors(camTween.p0, camTween.p1, k); controls.target.lerpVectors(camTween.t0, camTween.t1, k); if (camTween.t >= 1) camTween = null; }
+  controls.update(); renderer.render(scene, camera);
+}
+
+async function init() {
+  const canvas = $('c'); renderer = new THREE.WebGLRenderer({ canvas, antialias:true, preserveDrawingBuffer:true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.outputEncoding = THREE.sRGBEncoding;
+  scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xcfe3f2, 200, 900);
+  camera = new THREE.PerspectiveCamera(42, 1, .3, 3000);
+  controls = new THREE.OrbitControls(camera, canvas); controls.enableDamping = true; controls.dampingFactor = .07; controls.maxPolarAngle = Math.PI*.495; controls.minDistance = 3; controls.maxDistance = 700; controls.autoRotateSpeed = .8; controls.autoRotate = true;
+  hemi = new THREE.HemisphereLight(0xdfeeff, 0x6a5c48, .75); scene.add(hemi);
+  sun = new THREE.DirectionalLight(0xfff4e0, 1.9); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0004; scene.add(sun); scene.add(sun.target);
+  initMaterials(); await loadLogo();
+
+  window.REQ = getRequest();
+  if (!REQ) { $('loadmsg').innerHTML = 'No quote data. Generate a quote first, then open the 3D layout.'; return; }
+  const body = { tph:REQ.tph, stages:REQ.stages || 2, material:REQ.material || 'Granite' };
+  ['products','wsg_size','dust_suppression','client_name','ref_no','site_length_m','site_width_m','elevation_cone','elevation_prescreen','elevation_surge2','elevation_vsi','elevation_screen','spacing_jaw_to_cone','spacing_cone_to_vsi','spacing_vsi_to_screen','spacing_screen_to_stock'].forEach(k => { if (REQ[k] !== undefined && REQ[k] !== null && REQ[k] !== '') body[k] = REQ[k]; });
+  window.REQ = body;
+  let r;
+  try { r = await fetch('/api/plant/model', { method:'POST', credentials:'include', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body) }); }
+  catch (e) { $('loadmsg').textContent = 'Network error: ' + e.message; return; }
+  if (!r.ok) { $('loadmsg').textContent = r.status === 401 ? 'Session expired — please log in again.' : 'Failed to build model (HTTP ' + r.status + ')'; return; }
+  MODEL = await r.json(); buildPlant(MODEL); fillUI(MODEL);
+  const e = MODEL.extents, cx = (e.x_min + e.x_max)/2, cz = (e.z_min + e.z_max)/2, ext = Math.max(e.length_m, e.width_m);
+  sun.shadow.camera.left = -ext*.6; sun.shadow.camera.right = ext*.6; sun.shadow.camera.top = ext*.45; sun.shadow.camera.bottom = -ext*.45; sun.shadow.camera.near = 1; sun.shadow.camera.far = ext*2.5;
+  sun.position.set(cx + 60, 110, cz + 70); sun.target.position.set(cx, 0, cz); scene.fog.near = ext*.9; scene.fog.far = ext*4;
+  setView('iso'); controls.autoRotate = true; camera.position.copy(camTween.p1); controls.target.copy(camTween.t1); camTween = null; controls.update();
+  onResize(); $('loading').style.display = 'none';
+}
+function onResize() { const s = $('stage'); renderer.setSize(s.clientWidth, s.clientHeight); camera.aspect = s.clientWidth/s.clientHeight; camera.updateProjectionMatrix(); }
+window.addEventListener('resize', () => renderer && onResize());
+$('c').addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; controls.autoRotate = false; $('bRot').classList.remove('on'); });
+$('c').addEventListener('pointerup', e => { if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 4 && MODEL) { const id = pick(e); if (id) select(id, false); } downAt = null; });
+$('c').addEventListener('pointermove', e => { if (!MODEL) return; const id = pick(e), tip = $('tip'); if (!id) { tip.style.display = 'none'; return; }
+  const eq = MODEL.equipment.find(x => x.id === id), b = MODEL.belts.find(x => x.id === id), t = eq ? `${eq.tag} · ${eq.label}` : b ? `${b.id} · ${b.purpose}` : id;
+  tip.textContent = t; tip.style.display = 'block'; const rc = $('stage').getBoundingClientRect(); tip.style.left = (e.clientX - rc.left + 14) + 'px'; tip.style.top = (e.clientY - rc.top - 30) + 'px'; });
+$('bRot').onclick = () => { controls.autoRotate = !controls.autoRotate; $('bRot').classList.toggle('on', controls.autoRotate); };
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); layers[b.dataset.layer].visible = on; });
+$('bRun').onclick = () => { running = !running; $('bRun').classList.toggle('on', running); };
+$('bDay').onclick = () => setDusk(!dusk);
+$('btnShot').onclick = () => { renderer.render(scene, camera); const a = document.createElement('a'); a.href = renderer.domElement.toDataURL('image/png'); a.download = `PROMAN_${MODEL.params.tph}TPH_plant_3D.png`; a.click(); };
+init().then(animate).catch(err => { console.error(err); $('loadmsg').textContent = 'Error: ' + err.message; });
+</script>
+</body>
+</html>
