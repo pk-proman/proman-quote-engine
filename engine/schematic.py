@@ -23,7 +23,7 @@ LOGO = Path(__file__).parent.parent / "static" / "proman-logo.png"
 
 COL = dict(EQUIP="#1f4e9c", BELT="#22262b", STRUCT="#6b7684", PILE="#8a6f45", SERV="#2c7a56",
            DIM="#c0281e", TEXT="#10151c", FRAME="#10151c", GRID="#c9d2dc", FILL_EQ="#dbe7f7",
-           FILL_PILE="#e8dcc6", FILL_SV="#d8eadf", HATCH="#9aa4b0")
+           FILL_PILE="#e8dcc6", FILL_SV="#d8eadf", HATCH="#9aa4b0", EDGE="#2b3440", WHITE="#ffffff", ORANGE="#e8730c")
 CAT_FILL = dict(HOPPER="#fbe7a6", VGF="#f6c9a0", JAW="#bcd3f2", CONE="#bcd3f2", VSI="#d9c9f0",
                 SCREEN="#bfe5cf", BIN="#d5dae0", FEEDER="#bcd3f2")
 
@@ -31,8 +31,9 @@ CAT_FILL = dict(HOPPER="#fbe7a6", VGF="#f6c9a0", JAW="#bcd3f2", CONE="#bcd3f2", 
 # =============================================================== canvas
 class Canvas:
     """Records primitives; backends replay them."""
-    def __init__(self, title, kind="drawing"):
+    def __init__(self, title, kind="drawing", w=None, h=None):
         self.title, self.kind, self.ops = title, kind, []
+        self.w, self.h = (w or PAGE_W), (h or PAGE_H)
 
     def line(self, x1, y1, x2, y2, layer="BELT", w=0.25, dash=None): self.ops.append(("line", x1, y1, x2, y2, layer, w, dash))
     def rect(self, x, y, w, h, layer="EQUIP", fill=None, lw=0.25, dash=None): self.ops.append(("rect", x, y, w, h, layer, fill, lw, dash))
@@ -57,11 +58,11 @@ class View:
 
 def _title_block(cv, m, sheet_no, total, title, scale_txt):
     p = m["params"]
-    cv.rect(8, 8, PAGE_W - 16, PAGE_H - 16, "FRAME", lw=0.7)
-    y0 = PAGE_H - 8 - 30
-    cv.rect(8, y0, PAGE_W - 16, 30, "FRAME", lw=0.5)
-    cv.line(100, y0, 100, PAGE_H - 8, "FRAME", 0.35); cv.line(250, y0, 250, PAGE_H - 8, "FRAME", 0.35)
-    cv.line(320, y0, 320, PAGE_H - 8, "FRAME", 0.35); cv.line(370, y0, 370, PAGE_H - 8, "FRAME", 0.35)
+    cv.rect(8, 8, cv.w - 16, cv.h - 16, "FRAME", lw=0.7)
+    y0 = cv.h - 8 - 30
+    cv.rect(8, y0, cv.w - 16, 30, "FRAME", lw=0.5)
+    cv.line(100, y0, 100, cv.h - 8, "FRAME", 0.35); cv.line(250, y0, 250, cv.h - 8, "FRAME", 0.35)
+    cv.line(320, y0, 320, cv.h - 8, "FRAME", 0.35); cv.line(370, y0, 370, cv.h - 8, "FRAME", 0.35)
     cv.image_logo(12, y0 + 3, 62)
     cv.text(12, y0 + 24, "Crushing Solutions by Professionals", 2.2, "TEXT")
     cv.text(104, y0 + 7, "PROJECT", 1.8, "STRUCT"); cv.text(104, y0 + 14, f"{p['tph']} TPH {p['stages']}-Stage Crushing & Screening Plant", 3.4, "TEXT", bold=True)
@@ -287,7 +288,7 @@ def _belt_rows(m):
 
 
 def _stage_rows(m):
-    return [[f"S{r['stage']}" if r['stage'] else "F", _fit(r["name"], 60, 2.8), _fit(r["source"], 48, 2.8), r["size"], _fit(r["use"], 70, 2.8), r["flow_tph"], r["share_pct"], r["belt"], r["pile"]] for r in m.get("stage_outputs", [])]
+    return [[f"S{r['stage']}" if 0 < (r['stage'] or 0) < 9 else "F", _fit(r["name"], 60, 2.8), _fit(r["source"], 48, 2.8), r["size"], _fit(r["use"], 70, 2.8), r["flow_tph"], r["share_pct"], r["belt"], r["pile"]] for r in m.get("stage_outputs", [])]
 
 
 def _struct_rows(m):
@@ -312,7 +313,14 @@ def _motor_rows(m):
     return rows
 
 
-def build_sheets(m: dict) -> list:
+def build_sheets(m: dict, single: bool = True) -> list:
+    """single=True (default): ONE master A0 sheet with iso render, plan, elevation and schedules."""
+    if single:
+        try:
+            from . import schematic_master as _sm
+        except ImportError:
+            import schematic_master as _sm
+        return [_sm.build_master(m)]
     sheets = _ga_sheets(m)
     sheets += _paged_tables(m, "Equipment schedule",
         [(16, "start"), (50, "start"), (50, "start"), (30, "start"), (14, "end"), (14, "end"), (18, "end"), (22, "start"), (170, "start")],
@@ -346,7 +354,7 @@ def build_sheets(m: dict) -> list:
 
 # =============================================================== backends
 def to_svg(cv: Canvas) -> str:
-    c = COL; out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {PAGE_W} {PAGE_H}" font-family="Helvetica,Arial,sans-serif"><rect width="{PAGE_W}" height="{PAGE_H}" fill="#fff"/>']
+    c = COL; out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {cv.w} {cv.h}" font-family="Helvetica,Arial,sans-serif"><rect width="{cv.w}" height="{cv.h}" fill="#fff"/>']
     cid = 0
     for op in cv.ops:
         k = op[0]
@@ -373,10 +381,12 @@ def build_pdf(m: dict, path) -> str:
     from reportlab.pdfgen import canvas as rl
     from reportlab.lib.utils import ImageReader
     K = 72 / 25.4
-    pdf = rl.Canvas(str(path), pagesize=(PAGE_W * K, PAGE_H * K)); pdf.setTitle(f"PROMAN {m['params']['tph']} TPH plant — schematic design")
+    sheets_ = build_sheets(m)
+    pdf = rl.Canvas(str(path), pagesize=(sheets_[0].w * K, sheets_[0].h * K)); pdf.setTitle(f"PROMAN {m['params']['tph']} TPH plant — schematic design")
     pdf.setAuthor("PROMAN Infrastructure")
     def col(h): return h
-    for cv in build_sheets(m):
+    for cv in sheets_:
+        PAGE_H = cv.h; pdf.setPageSize((cv.w * K, cv.h * K))
         pdf.saveState(); pdf.scale(K, K)
         clip = 0
         for op in cv.ops:
