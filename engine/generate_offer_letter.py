@@ -143,9 +143,7 @@ def _cover_page(doc: Document, q: Quotation):
     doc.add_paragraph()
 
     # Subject
-    subj = f"Offer for Supply of {spec.tph} TPH, {spec.stages}-Stage, "
-    subj += "Portable" if spec.mobile else "Stationary"
-    subj += " Aggregate Crushing & Screening Plant"
+    subj = f"Offer for Supply of {spec.plant_title()}"
     _para(doc, f"Subject: {subj}", bold=True, size=11, space_before=10)
 
     # Salutation
@@ -176,7 +174,7 @@ def _annexure_1_summary(doc: Document, q: Quotation):
     rows = [
         ("Client",                    f"M/s. {spec.client_name}"),
         ("Plant Capacity",            f"{spec.tph} TPH"),
-        ("Plant Type",                f"{spec.stages}-Stage, {'Portable/Skid' if spec.mobile else 'Stationary'}"),
+        ("Plant Type",                (f"{spec.stages}-Stage, {'Portable/Skid' if spec.mobile else 'Stationary'}" if spec.plant_type == "full" else spec.plant_title())),
         ("Feed Material",             spec.material),
         ("Max. Feed Size",            f"{spec.feed_size_mm} mm"),
         ("Output Products",           ", ".join(spec.products) if spec.products else "As per client requirement"),
@@ -222,7 +220,7 @@ def _annexure_3_tech_spec(doc: Document, q: Quotation):
 
     param_rows = [
         ("Capacity",          f"{spec.tph} TPH"),
-        ("No. of Stages",     str(spec.stages)),
+        ("No. of Stages",     str(spec.stages) if spec.plant_type == "full" else "As per scope"),
         ("Feed Material",     spec.material),
         ("Max. Feed Size",    f"{spec.feed_size_mm} mm"),
         ("Products",          ", ".join(spec.products) if spec.products else "As per requirement"),

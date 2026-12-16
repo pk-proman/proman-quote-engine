@@ -208,6 +208,60 @@
             <div class="form-row"><label>Stage 3 (VSI) outputs <span style="font-weight:400;color:var(--muted);font-size:10.5px">3-stage only</span></label>
               <textarea id="f-prod-s3" rows="2" placeholder="VSI-run 0-20mm"></textarea></div>
           </details>
+          <!-- VARIANTS_UI -->
+          <div class="form-row"><label>Plant type</label>
+            <select id="f-ptype" onchange="onPtypeChange()">
+              <option value="full">Full plant (2 / 3-stage)</option>
+              <option value="msand">M-sand / tertiary unit</option>
+              <option value="cone_addon">Cone crusher package / retro-fit</option>
+              <option value="vsi_only">VSI package</option>
+              <option value="sizer">Sizer package</option>
+              <option value="wash">Sand washing (WSG) package</option>
+            </select>
+          </div>
+          <div id="variant-opts" style="display:none;margin-bottom:8px;padding:8px;background:#f5f8fc;border:1px solid var(--border);border-radius:4px">
+            <div style="font-size:10px;font-weight:600;color:var(--navy);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px">Machine options (blank = auto)</div>
+            <div class="form-grid">
+              <div class="form-row"><label>No. of lines</label><input id="v-lines" type="number" value="1" min="1" max="4"/></div>
+              <div class="form-row"><label>VSI ports (VSI-300)</label><select id="v-ports"><option value="4">4-port</option><option value="5">5-port</option></select></div>
+            </div>
+            <div class="form-grid">
+              <div class="form-row"><label>VSI lubrication</label><select id="v-lube"><option value="grease">Grease (VSI-300)</option><option value="oil">Oil (VSI-1530)</option></select></div>
+              <div class="form-row"><label>VSI starter</label><select id="v-starter"><option value="soft">Soft starter</option><option value="elec">Electric (star-delta)</option><option value="vfd">VFD</option></select></div>
+            </div>
+            <div class="form-grid">
+              <div class="form-row"><label>Feeder size</label>
+                <select id="v-feeder"><option value="">auto</option><option>50-90</option><option>70-120</option><option>100-160</option><option>120-180</option><option>100-300</option><option>80-130</option><option>120-190</option></select></div>
+              <div class="form-row"><label>No. of feeders</label><input id="v-nfeed" type="number" min="1" max="8" placeholder="auto"/></div>
+            </div>
+            <div class="form-grid">
+              <div class="form-row"><label>Screen decks</label><select id="v-decks"><option value="">auto</option><option>2</option><option>3</option><option>4</option></select></div>
+              <div class="form-row"><label>Screen size (key)</label><input id="v-screen" placeholder="auto e.g. 2000x6000_4d"/></div>
+            </div>
+            <div class="form-grid">
+              <div class="form-row"><label>WSG config</label><select id="v-wsgcfg"><option value="bare">Bare unit</option><option value="with_hopper_conv">With hopper + conveyors</option><option value="with_thickener">With thickener</option></select></div>
+              <div class="form-row"><label>Metal detectors</label><input id="v-md" type="number" value="1" min="0" max="4"/></div>
+            </div>
+            <div class="form-check"><input type="checkbox" id="v-prescreen"><label for="v-prescreen">Pre-screen (1.2 x 4 scalper) ahead of VSI</label></div>
+            <div class="form-check"><input type="checkbox" id="v-closed" checked><label for="v-closed">Closed circuit (screen oversize returns to VSI)</label></div>
+            <div style="font-size:10px;font-weight:600;color:var(--navy);margin:8px 0 4px;text-transform:uppercase;letter-spacing:.5px">Scope of supply (tick what PROMAN supplies)</div>
+            <div class="form-check"><input type="checkbox" id="v-sc-mach" checked><label for="v-sc-mach">Machines</label></div>
+            <div class="form-check"><input type="checkbox" id="v-sc-belt" checked><label for="v-sc-belt">Belt conveyors</label></div>
+            <div class="form-check"><input type="checkbox" id="v-sc-struct" checked><label for="v-sc-struct">Structural steel</label></div>
+            <div class="form-check"><input type="checkbox" id="v-sc-elec" checked><label for="v-sc-elec">Electrical (MCC, cables)</label></div>
+            <div class="form-check"><input type="checkbox" id="v-sc-erec" checked><label for="v-sc-erec">Erection &amp; commissioning</label></div>
+            <div class="form-check"><input type="checkbox" id="v-sc-survey"><label for="v-sc-survey">Contour survey / marking (not priced yet)</label></div>
+            <div class="form-check"><input type="checkbox" id="v-sc-spares"><label for="v-sc-spares">Spares package (not priced yet)</label></div>
+            <div style="font-size:10px;font-weight:600;color:var(--navy);margin:8px 0 4px;text-transform:uppercase;letter-spacing:.5px">Belt lengths in m (blank = default)</div>
+            <div class="form-grid">
+              <div class="form-row"><label>Feed belt</label><input id="v-bl-feed" type="number" placeholder="14"/></div>
+              <div class="form-row"><label>VSI discharge</label><input id="v-bl-dis" type="number" placeholder="18"/></div>
+            </div>
+            <div class="form-grid">
+              <div class="form-row"><label>Oversize return</label><input id="v-bl-ret" type="number" placeholder="22"/></div>
+              <div class="form-row"><label>Each product belt</label><input id="v-bl-prod" type="number" placeholder="14"/></div>
+            </div>
+          </div>
           <div class="form-check">
             <input type="checkbox" id="f-mobile">
             <label for="f-mobile">Portable / Skid-mounted plant</label>
@@ -225,7 +279,7 @@
               </div>
               <div class="form-grid">
                 <div class="form-row"><label>WSG Size</label>
-                  <select id="f-wsg"><option value="">None</option><option>40</option><option>70</option><option>120</option></select>
+                  <select id="f-wsg"><option value="">None</option><option>40</option><option>70</option><option>120</option><option>170</option></select>
                 </div>
                 <div class="form-row"><label>Jaw Discharge H (m)</label><input id="f-jh" type="number" value="1.83" step="0.1"/></div>
               </div>
@@ -392,6 +446,37 @@ function _num(id) {
 }
 
 function _lines(id){ const el=document.getElementById(id); return el ? el.value.split('\n').map(x=>x.trim()).filter(Boolean) : []; }
+function onPtypeChange(){ // VARIANTS_JS
+  const t=document.getElementById('f-ptype').value;
+  document.getElementById('variant-opts').style.display = t==='full' ? 'none' : 'block';
+  const st=document.getElementById('f-stages'); if(st && st.closest('.form-row')) st.closest('.form-row').style.display = t==='full' ? '' : 'none';
+}
+function _vn(id){ const v=document.getElementById(id).value; return v===''?null:parseFloat(v); }
+function _variantReq(req){
+  const t=document.getElementById('f-ptype').value; if(t==='full') return;
+  req.plant_type=t; if(!req.stages || t!=='full') req.stages=2;
+  req.lines=parseInt(document.getElementById('v-lines').value)||1;
+  req.vsi_ports=parseInt(document.getElementById('v-ports').value);
+  req.vsi_lube=document.getElementById('v-lube').value;
+  req.starter=document.getElementById('v-starter').value;
+  req.feeder_key=document.getElementById('v-feeder').value||null;
+  req.n_feeders=_vn('v-nfeed');
+  req.screen_decks=_vn('v-decks');
+  req.screen_key=document.getElementById('v-screen').value.trim()||null;
+  req.wsg_config=document.getElementById('v-wsgcfg').value;
+  req.n_metal_det=parseInt(document.getElementById('v-md').value)||0;
+  req.pre_screen=document.getElementById('v-prescreen').checked;
+  req.closed_circuit=document.getElementById('v-closed').checked;
+  req.scope_machines=document.getElementById('v-sc-mach').checked;
+  req.scope_belts=document.getElementById('v-sc-belt').checked;
+  req.scope_structure=document.getElementById('v-sc-struct').checked;
+  req.scope_electrical=document.getElementById('v-sc-elec').checked;
+  req.scope_erection=document.getElementById('v-sc-erec').checked;
+  req.scope_survey=document.getElementById('v-sc-survey').checked;
+  req.scope_spares=document.getElementById('v-sc-spares').checked;
+  const bl={}; [['feed','v-bl-feed'],['discharge','v-bl-dis'],['return','v-bl-ret'],['product','v-bl-prod']].forEach(([k,id])=>{const v=_vn(id); if(v!==null) bl[k]=v;});
+  if(Object.keys(bl).length) req.belt_lengths=bl;
+}
 function buildQuoteReq() {
   const products = document.getElementById('f-products').value.trim().split('\n').map(s=>s.trim()).filter(Boolean);
   const req = {
@@ -423,6 +508,7 @@ function buildQuoteReq() {
     spacing_vsi_to_screen:    _num('f-sp-v2s'),
     spacing_screen_to_stock:  _num('f-sp-s2k'),
   };
+  _variantReq(req); // VARIANTS_REQ
   // Strip nulls so API receives only supplied values
   Object.keys(req).forEach(k => { if (req[k] === null) delete req[k]; });
   return req;

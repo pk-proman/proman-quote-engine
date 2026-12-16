@@ -144,7 +144,7 @@ def build_workbook(q: Quotation, out_path: str) -> str:
     _merge(ws, row, 1, row, 3, f"Client: M/s. {spec.client_name}", font=meta_font, fill=SECTION_FILL, align=LEFT)
     stages_text = "Porta" if spec.mobile else "Stationary"
     _merge(ws, row, 4, row, N_COLS,
-           f"Plant: {spec.tph} TPH, {spec.stages}-Stage, {stages_text}, Aggregate Crushing & Screening Plant",
+           f"Plant: {spec.plant_title()}",
            font=meta_font, fill=SECTION_FILL, align=LEFT)
     row += 1
 
@@ -379,6 +379,31 @@ def build_workbook(q: Quotation, out_path: str) -> str:
 def _structural_line_items(spec):
     """Returns list of (description, qty_str) for Sub C narrative."""
     items = []
+    pt = getattr(spec, "plant_type", "full")
+    if pt != "full":
+        bin_t = getattr(spec, "surge_bin_t", 30)
+        hop = f"{bin_t}-Ton Capacity Surge Hopper with Gate — Supports & Chutes for Mech. Feeder"
+        if pt == "msand":
+            items.append((hop, "1 lot"))
+            items.append(("Supports, Z-Frame, Walkway, Platform, Handrails, Staircase — VSI and Vibratory Screen "
+                          "(incl. feed & discharge chutes)", "1 lot"))
+            if getattr(spec, "pre_screen", False):
+                items.append(("Supports, Z-Frame, Walkway, Platform — Pre-Screen", "1 lot"))
+            if spec.wsg_size:
+                items.append(("Supports and Chutes for Sand Washing Unit (WSG)", "1 lot"))
+            items.append(("Miscellaneous Guards, Diverting Chutes, Transfer Chutes, etc.", "1 lot"))
+        elif pt == "cone_addon":
+            items.append((hop, "1 lot"))
+            items.append(("Common Frame for Cone Crusher — Supports, Platform, Handrails, Staircase, Feed & Discharge Chutes", "1 lot"))
+        elif pt == "vsi_only":
+            items.append((hop, "1 lot"))
+            items.append(("Supports, Platform, Handrails, Staircase and Chutes — VSI", "1 lot"))
+        elif pt == "sizer":
+            items.append((hop, "1 lot"))
+            items.append(("Sizer Frame, Supports and Chutes", "1 lot"))
+        else:
+            items.append(("Supports and Chutes — Sand Washing Unit (WSG)", "1 lot"))
+        return items
     cap = 50 if spec.tph > 350 else 30
     items.append((
         f"{cap}-Ton Capacity ROM Hopper — Common Frame, Supports, Feed & Discharge Chutes, "

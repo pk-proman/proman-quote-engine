@@ -163,6 +163,38 @@ WSG = {
     },
 }
 
+
+# ---------------------------------------------------------------------------
+# VARIANTS ADDED FROM PAST-PROJECT REVIEW (Sales Orders of 20 delivered projects)
+# Prices come ONLY from the provided rate card. Where a price has not been
+# supplied the list/best value is None and the quotation carries a flag.
+# ---------------------------------------------------------------------------
+_P5_FLAG = "VSI-300 5-port: priced same as 4-port until Sales confirms the 5-port price"
+VSI["300_4P"] = dict(VSI["300"])
+VSI["300_5P"] = dict(VSI["300"], flag=_P5_FLAG)
+
+MVF["80-130"]  = {"list": None, "best": None, "tph_range": (80, 130),
+                  "flag": "Feeder 80x130: no price in rate card - Sales to confirm"}
+MVF["120-190"] = {"list": None, "best": None, "tph_range": (120, 190),
+                  "flag": "Mechanical feeder 120x190: no price in rate card - Sales to confirm"}
+
+WSG["170"] = {
+    "bare":             {"list": None, "best": None},
+    "with_hopper_conv": {"list": None, "best": None},
+    "with_thickener":   {"list": None, "best": None},
+}
+WSG_FLAGS = {"170": "WSG-170: no price in rate card - Sales to confirm"}
+
+# Standalone items with no rate-card price yet
+SIZER = {"250": {"hp": None, "list": None, "best": None,
+                 "flag": "PRO Sizer 250: no price in rate card - Sales to confirm"}}
+
+# Optional services / spares with no price yet
+SERVICES = {
+    "survey": {"label": "Contour survey and total-station marking", "list": None, "best": None},
+    "spares": {"label": "Spares and wear parts package",           "list": None, "best": None},
+}
+
 # ---------------------------------------------------------------------------
 # METAL DETECTOR
 # ---------------------------------------------------------------------------
@@ -274,6 +306,9 @@ def get_cone(model_key):
 
 def get_vsi(model_key):
     return VSI.get(model_key)
+
+def get_sizer(model_key):
+    return SIZER.get(model_key)
 
 def get_screen(model_key):
     return SCREEN.get(model_key)

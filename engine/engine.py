@@ -36,9 +36,10 @@ class PlantSpec:
     feed_size_mm:   int    = 650              # max feed boulder size
     material:       str    = "Granite/Basalt"
     products:       List[str] = field(default_factory=list)
-    stage_products_1: List[str] = field(default_factory=list)
-    stage_products_2: List[str] = field(default_factory=list)
-    stage_products_3: List[str] = field(default_factory=list)
+    # Stage-wise draw-off products (extra output belt + stockpile at each stage)
+    stage_products_1: List[str] = field(default_factory=list)   # jaw-run draw-offs
+    stage_products_2: List[str] = field(default_factory=list)   # cone-run draw-offs
+    stage_products_3: List[str] = field(default_factory=list)   # VSI-run draw-offs (3-stage)
     mobile:         bool   = False            # porta/skid?
     wsg_size:       Optional[str] = None      # "40" / "70" / "120" or None
     wsg_config:     str    = "bare"           # "bare" / "with_hopper_conv" / "with_thickener"
@@ -50,6 +51,36 @@ class PlantSpec:
     vgf_model:      Optional[str] = None
     ref_no:         str    = "PR/XX-26/N-XXX"
     date:           str    = ""
+
+    # ── Plant type & variant options (added from past-project review) ────────
+    # plant_type: full | msand | cone_addon | vsi_only | sizer | wash
+    plant_type:     str    = "full"
+    lines:          int    = 1                  # identical parallel lines (twin plant = 2)
+    vsi_ports:      int    = 4                  # VSI-300 variant: 4 or 5 port
+    vsi_lube:       str    = "grease"           # grease (VSI-300) | oil (VSI-1530)
+    n_vsi:          int    = 1
+    feeder_key:     Optional[str] = None        # e.g. "100-160"; None = auto from TPH
+    n_feeders:      Optional[int] = None        # None = auto
+    screen_key:     Optional[str] = None        # e.g. "2000x6000_4d"; None = auto
+    screen_decks:   Optional[int] = None        # 2 / 3 / 4; None = from product count
+    n_screens:      int    = 1
+    pre_screen:     bool   = False              # 1.2x4 scalper ahead of VSI
+    closed_circuit: bool   = True               # screen oversize returns to VSI
+    starter:        str    = "soft"             # soft | elec (DOL/star-delta) | vfd
+    n_metal_det:    int    = 1
+    surge_bin_t:    int    = 30
+    # Scope of supply toggles (what PROMAN includes in this quote)
+    scope_machines:   bool = True
+    scope_belts:      bool = True
+    scope_structure:  bool = True
+    scope_electrical: bool = True
+    scope_erection:   bool = True
+    scope_survey:     bool = False
+    scope_spares:     bool = False
+    # Belt length overrides (m): keys feed / discharge / return / product / wsg
+    belt_lengths:   Optional[dict] = None
+    sizer_model:    str    = "250"
+    wsg_count:      int    = 1
 
     # ── Site geometry ─────────────────────────────────────────────────────────
     # Overall plant footprint.  If left None the engine uses TPH-scaled defaults.
@@ -79,6 +110,22 @@ class PlantSpec:
     spacing_cone_to_vsi:    Optional[float] = None    # 3-stage only
     spacing_vsi_to_screen:  Optional[float] = None    # 3-stage only
     spacing_screen_to_stock: Optional[float] = None
+
+    def plant_title(self) -> str:
+        """Short description used in offer / price schedule headings."""
+        site = "Porta" if self.mobile else "Stationary"
+        labels = {
+            "msand":      f"{self.tph} TPH M-Sand / Tertiary Crushing & Screening Plant",
+            "cone_addon": f"{self.tph} TPH Secondary Cone Crusher Package",
+            "vsi_only":   f"{self.tph} TPH VSI Crusher Package",
+            "sizer":      f"{self.tph} TPH Sizer Package",
+            "wash":       f"{self.tph} TPH Sand Washing (WSG) Package",
+        }
+        if self.plant_type in labels:
+            t = labels[self.plant_type]
+            if self.lines > 1: t = f"{self.lines} x " + t
+            return t
+        return f"{self.tph} TPH, {self.stages}-Stage, {site}, Aggregate Crushing & Screening Plant"
 
     def _site_len(self) -> float:
         """Effective site length — explicit or TPH-scaled default."""
@@ -679,6 +726,13 @@ def build_quotation(spec: PlantSpec) -> Quotation:
     Build a full plant quotation from a PlantSpec.
     Returns a Quotation object with all sub-totals and warnings.
     """
+    if getattr(spec, "plant_type", "full") != "full":
+        try:
+            from variants import build_variant_quotation
+        except ImportError:
+            from .variants import build_variant_quotation
+        return build_variant_quotation(spec)
+
     q = Quotation(spec=spec)
 
     # ------------------------------------------------------------------

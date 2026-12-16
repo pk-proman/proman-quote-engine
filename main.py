@@ -117,6 +117,32 @@ class QuoteRequest(BaseModel):
     spacing_cone_to_vsi:     Optional[float] = None
     spacing_vsi_to_screen:   Optional[float] = None
     spacing_screen_to_stock: Optional[float] = None
+    # ── Plant variants (VARIANTS_V1) ──
+    plant_type: str = "full"
+    lines: int = 1
+    vsi_ports: int = 4
+    vsi_lube: str = "grease"
+    n_vsi: int = 1
+    feeder_key: Optional[str] = None
+    n_feeders: Optional[int] = None
+    screen_key: Optional[str] = None
+    screen_decks: Optional[int] = None
+    n_screens: int = 1
+    pre_screen: bool = False
+    closed_circuit: bool = True
+    starter: str = "soft"
+    n_metal_det: int = 1
+    surge_bin_t: int = 30
+    scope_machines: bool = True
+    scope_belts: bool = True
+    scope_structure: bool = True
+    scope_electrical: bool = True
+    scope_erection: bool = True
+    scope_survey: bool = False
+    scope_spares: bool = False
+    belt_lengths: Optional[dict] = None
+    sizer_model: str = "250"
+    wsg_count: int = 1
 
 class StandaloneRequest(BaseModel):
     category: str   # VSI / JAW / CONE / VGF / SCREEN / WSG
@@ -173,6 +199,8 @@ def _quotation_to_dict(q: Quotation) -> dict:
             "material":     spec.material,
             "products":     spec.products,
             "mobile":       spec.mobile,
+            "plant_type":   spec.plant_type,  # VARIANTS_V3
+            "plant_title":  spec.plant_title(),
             "ref_no":       spec.ref_no,
             "date":         spec.date or date.today().isoformat(),
         },
@@ -291,6 +319,13 @@ def _make_spec(r: QuoteRequest) -> PlantSpec:
         "spacing_screen_to_stock": r.spacing_screen_to_stock,
     }
     kw.update({k: v for k, v in _geo.items() if v is not None})
+    # VARIANTS_V2: plant type and variant options
+    for _k in ("plant_type", "lines", "vsi_ports", "vsi_lube", "n_vsi", "feeder_key", "n_feeders",
+               "screen_key", "screen_decks", "n_screens", "pre_screen", "closed_circuit", "starter",
+               "n_metal_det", "surge_bin_t", "scope_machines", "scope_belts", "scope_structure",
+               "scope_electrical", "scope_erection", "scope_survey", "scope_spares",
+               "belt_lengths", "sizer_model", "wsg_count"):
+        kw[_k] = getattr(r, _k)
 
     return PlantSpec(**kw)
 
@@ -415,6 +450,19 @@ async def quote(req: QuoteRequest, _: dict = Depends(require_login)):
         return _quotation_to_dict(q)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/variants/options")  # VARIANTS_V4
+async def variant_options(_: dict = Depends(require_login)):
+    import rate_card as _rc
+    from variants import PLANT_TYPES
+    return {
+        "plant_types": PLANT_TYPES,
+        "feeders": {k: {"tph": v["tph_range"], "priced": v["list"] is not None} for k, v in _rc.MVF.items()},
+        "screens": {k: {"decks": v["decks"], "tph_cap": v["tph_cap"]} for k, v in _rc.SCREEN.items()},
+        "vsi": {k: {"hp": v["hp"], "priced": v.get("list") is not None, "tph": v.get("tph_range")} for k, v in _rc.VSI.items()},
+        "wsg": {k: {"priced": v["bare"]["list"] is not None} for k, v in _rc.WSG.items()},
+    }
 
 
 @app.post("/api/quote/standalone")
