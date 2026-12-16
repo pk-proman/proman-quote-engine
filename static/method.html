@@ -1,0 +1,45 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PROMAN — Design basis & method</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font:14px/1.55 'Segoe UI',Arial,sans-serif;color:#1c2733;background:#eef2f7}
+header{background:#0d2b55;color:#fff;padding:10px 24px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:5}
+header img{height:26px;background:#fff;border-radius:4px;padding:2px 6px}header h1{font-size:16px}header .sp{flex:1}
+header button,header a{background:#f97316;color:#fff;border:0;border-radius:6px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}
+.wrap{max-width:980px;margin:22px auto;padding:0 16px;display:grid;grid-template-columns:200px 1fr;gap:22px}
+nav{position:sticky;top:64px;align-self:start;font-size:13px}nav a{display:block;color:#35516f;text-decoration:none;padding:5px 8px;border-left:3px solid #cfd9e6}nav a:hover{border-color:#f97316;color:#000}
+.intro{background:#fff;border-radius:10px;padding:20px;margin-bottom:16px;border-left:5px solid #f97316}.intro h2{font-size:20px;color:#0d2b55}
+.sec{background:#fff;border-radius:10px;padding:20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.sec h3{color:#0d2b55;font-size:16px;margin-bottom:4px}.what{color:#5b6b7e;margin-bottom:10px}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#f97316;font-weight:700;margin:12px 0 4px}
+ol{padding-left:20px}li{margin:3px 0}.why{background:#fff6ec;border-radius:7px;padding:10px 12px}
+.kv{display:grid;grid-template-columns:200px 1fr;gap:4px 12px;margin-top:6px}.kv b{color:#35516f;font-weight:600}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px}th{background:#0d2b55;color:#fff;text-align:left;padding:6px 8px}td{padding:5px 8px;border-bottom:1px solid #e3e9f1;vertical-align:top}
+.warn{background:#fff3cd;border-radius:8px;padding:10px 14px;margin-bottom:14px}.disc{text-align:center;color:#6b7b8f;font-size:12px;margin:10px 0 30px}
+#err{padding:30px;text-align:center}
+@media(max-width:800px){.wrap{grid-template-columns:1fr}nav{display:none}}
+@media print{body{background:#fff}header,nav{display:none}.wrap{display:block;margin:0}.sec,.intro{box-shadow:none;border:1px solid #ccc;break-inside:avoid}}
+</style></head><body>
+<header><img src="/static/proman-logo.png" alt="PROMAN"><h1>Design basis &amp; method</h1><span class="sp"></span><button onclick="window.print()">Print / Save PDF</button><a href="/" onclick="if(history.length>1){history.back();return false}">← Back</a></header>
+<div id="err">Loading…</div>
+<div class="wrap" id="w" style="display:none"><nav id="nav"></nav><div id="c"></div></div>
+<script>
+const esc=s=>String(s??'—').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function go(){
+ let req=null;try{req=JSON.parse(localStorage.getItem('proman_req')||'null')}catch(e){}
+ if(!req){document.getElementById('err').textContent='Generate a quote first, then open this page from the quotation screen.';return}
+ const r=await fetch('/api/method',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req)});
+ if(r.status===401){location='/login';return}
+ if(!r.ok){document.getElementById('err').textContent='Could not build the method: '+(await r.text());return}
+ const d=await r.json();document.getElementById('err').style.display='none';document.getElementById('w').style.display='';
+ document.getElementById('nav').innerHTML=d.sections.map(s=>`<a href="#${s.id}">${esc(s.title)}</a>`).join('');
+ let h=`<div class="intro"><h2>${esc(d.title)}</h2><p>${esc(d.intro)}</p></div>`;
+ if(d.warnings&&d.warnings.length)h+=`<div class="warn"><b>Engineering notes</b><br>${d.warnings.map(esc).join('<br>')}</div>`;
+ for(const s of d.sections){
+  h+=`<div class="sec" id="${s.id}"><h3>${esc(s.title)}</h3><div class="what">${esc(s.what)}</div><div class="lbl">How it was done</div><ol>${s.how.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`;
+  const kv=Object.entries(s.kv||{});if(kv.length)h+=`<div class="kv">${kv.map(([k,v])=>`<b>${esc(k)}</b><span>${esc(v)}</span>`).join('')}</div>`;
+  if(s.table&&s.table.rows.length)h+=`<table><thead><tr>${s.table.headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${s.table.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  h+=`<div class="lbl">Why</div><div class="why">${esc(s.why)}</div></div>`;
+ }
+ document.getElementById('c').innerHTML=h+`<div class="disc">${esc(d.disclaimer)}</div>`;
+}
+go();
+</script></body></html>

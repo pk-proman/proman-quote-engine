@@ -1106,6 +1106,22 @@ async def schematic_page(_: dict = Depends(require_login)):
     return p.read_text() if p.exists() else HTMLResponse("<h2>schematic.html not found</h2>", 404)
 
 
+@app.get("/method", response_class=HTMLResponse)
+async def method_page(_: dict = Depends(require_login)):
+    return (STATIC / "method.html").read_text()
+
+
+@app.post("/api/method")
+async def api_method(req: QuoteRequest, _: dict = Depends(require_login)):
+    from method import build_method
+    m = _plant_model_from_req(PlantModelRequest(**{k: v for k, v in req.dict().items() if k in PlantModelRequest.__fields__}))
+    try:
+        q = build_quotation(_make_spec(req))
+    except Exception:
+        q = None
+    return build_method(m, q)
+
+
 @app.post("/api/schematic/sheets")
 async def api_schematic_sheets(req: PlantModelRequest, _: dict = Depends(require_login)):
     m = _plant_model_from_req(req)
