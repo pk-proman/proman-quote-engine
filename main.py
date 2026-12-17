@@ -277,6 +277,20 @@ def _tph_bracket_info(tph: int, stages: int) -> dict:
     return {"note": "TPH out of standard range — engineering quote required."}
 
 
+
+# ---- DEDUPE_V1: final-screen products must not repeat stage draw-off products ----
+import re as _re
+def _norm_prod(x):
+    t = str(x).lower().split("@")[0]
+    t = _re.sub(r"\b(jaw|cone|vsi|vgf)[- ]?run\b|\bstage ?\d\b", "", t)
+    return _re.sub(r"[^0-9a-z.+\-]", "", t.replace("mm", "")).strip("-")
+
+def _final_products(products, *stage_lists):
+    stage = {_norm_prod(p) for lst in stage_lists for p in (lst or []) if str(p).strip()}
+    stage.discard("")
+    kept = [p for p in (products or []) if _norm_prod(p) not in stage]
+    return kept, [p for p in (products or []) if _norm_prod(p) in stage]
+
 def _make_spec(r: QuoteRequest) -> PlantSpec:
     ref = r.ref_no or f"PR/{date.today().strftime('%m-%y')}/N-{str(uuid.uuid4())[:4].upper()}"
 
@@ -288,7 +302,7 @@ def _make_spec(r: QuoteRequest) -> PlantSpec:
         stages          = r.stages,
         feed_size_mm    = r.feed_size_mm,
         material        = r.material,
-        products        = r.products,
+        products        = _final_products(r.products, r.products_stage1, r.products_stage2, r.products_stage3)[0],
         stage_products_1 = r.products_stage1,
         stage_products_2 = r.products_stage2,
         stage_products_3 = r.products_stage3,
@@ -1124,7 +1138,8 @@ class PlantModelRequest(BaseModel):
 
 def _plant_model_from_req(r: PlantModelRequest) -> dict:
     m = build_plant_model(
-        r.tph, r.stages, r.material, r.products or None,
+        r.tph, r.stages, r.material,
+        _final_products(r.products, r.products_stage1, r.products_stage2, r.products_stage3)[0] or None,
         site_length_m=r.site_length_m, site_width_m=r.site_width_m,
         elevations=dict(cone=r.elevation_cone, prescreen=r.elevation_prescreen,
                         surge2=r.elevation_surge2, vsi=r.elevation_vsi, screen=r.elevation_screen),
@@ -1133,6 +1148,10 @@ def _plant_model_from_req(r: PlantModelRequest) -> dict:
         options=dict(dust_suppression=r.dust_suppression, wsg=bool(r.wsg_size)),
         stage_outputs={1: r.products_stage1, 2: r.products_stage2, 3: r.products_stage3},
     )
+    _kept, _dup = _final_products(r.products, r.products_stage1, r.products_stage2, r.products_stage3)
+    if _dup:
+        m.setdefault("warnings", []).append(
+            "Already listed as stage outputs, so not repeated at the final screen: " + ", ".join(_dup) + ".")
     m["params"]["client_name"] = r.client_name or ""
     m["params"]["ref_no"] = r.ref_no or ""
     return m
