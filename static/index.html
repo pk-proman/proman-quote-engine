@@ -139,6 +139,7 @@
   <h1>PROMAN Quotation Engine</h1>
   <span id="status-msg">Ready</span>
   <span style="margin-left:auto;display:flex;gap:14px;align-items:center;font-size:12px">
+    <a href="/saved" style="color:#fff;text-decoration:none">&#128193; Saved quotes</a>
     <a id="admin-link" href="/admin/users" style="display:none;color:#fff;text-decoration:none">👥 Users</a>
     <a href="#" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location='/login');return false" style="color:#fff;text-decoration:none">Logout</a>
   </span>
@@ -446,6 +447,45 @@ function _num(id) {
 }
 
 function _lines(id){ const el=document.getElementById(id); return el ? el.value.split('\n').map(x=>x.trim()).filter(Boolean) : []; }
+let currentSavedId=null, currentSavedName=''; // SAVEDQ_JS
+async function saveQuote(){
+  if(!lastQuoteReq){alert('Generate a quote first.');return}
+  let id=null;
+  if(currentSavedId && confirm('Update the saved quote you opened?\n\nOK = update it\nCancel = save as a new quote')) id=currentSavedId;
+  const dflt=currentSavedName||((lastQuoteReq.client_name||'Quote')+' '+lastQuoteReq.tph+' TPH');
+  const name=prompt('Save quote as:',dflt); if(name===null)return;
+  const r=await fetch('/api/saved-quotes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request:lastQuoteReq,name,id})});
+  const d=await r.json();
+  if(!r.ok){alert('Could not save: '+(d.detail||r.status));return}
+  currentSavedId=d.id; currentSavedName=d.name; setStatus('Saved: '+d.name+' (see Saved quotes)');
+}
+function _setv(id,v){const e=document.getElementById(id); if(e && v!==undefined && v!==null) e.value=v;}
+function _setc(id,v){const e=document.getElementById(id); if(e && v!==undefined && v!==null) e.checked=!!v;}
+function applyReqToForm(q){
+  _setv('f-client',q.client_name); _setv('f-ref',q.ref_no); _setv('f-tph',q.tph); _setv('f-stages',q.stages);
+  _setv('f-feed',q.feed_size_mm); _setv('f-material',q.material);
+  _setv('f-products',(q.products||[]).join('\n'));
+  _setv('f-prod-s1',(q.products_stage1||[]).join('\n')); _setv('f-prod-s2',(q.products_stage2||[]).join('\n')); _setv('f-prod-s3',(q.products_stage3||[]).join('\n'));
+  _setc('f-mobile',q.mobile); _setv('f-jh',q.jaw_discharge_h);
+  _setv('f-vgf',q.vgf_model||''); _setv('f-jaw',q.jaw_model||''); _setv('f-cone',q.cone_model||''); _setv('f-vsi',q.vsi_model||''); _setv('f-wsg',q.wsg_size||'');
+  const geo={'f-site-len':'site_length_m','f-site-wid':'site_width_m','f-el-cone':'elevation_cone','f-el-prescrn':'elevation_prescreen','f-el-surge2':'elevation_surge2','f-el-vsi':'elevation_vsi','f-el-screen':'elevation_screen','f-sp-j2c':'spacing_jaw_to_cone','f-sp-c2v':'spacing_cone_to_vsi','f-sp-v2s':'spacing_vsi_to_screen','f-sp-s2k':'spacing_screen_to_stock'};
+  Object.entries(geo).forEach(([id,k])=>_setv(id,q[k]??''));
+  _setv('f-ptype',q.plant_type||'full');
+  _setv('v-lines',q.lines??1); _setv('v-ports',q.vsi_ports??4); _setv('v-lube',q.vsi_lube||'grease'); _setv('v-starter',q.starter||'soft');
+  _setv('v-feeder',q.feeder_key||''); _setv('v-nfeed',q.n_feeders??''); _setv('v-decks',q.screen_decks??''); _setv('v-screen',q.screen_key||'');
+  _setv('v-wsgcfg',q.wsg_config||'bare'); _setv('v-md',q.n_metal_det??1);
+  _setc('v-prescreen',q.pre_screen); _setc('v-closed',q.closed_circuit!==false);
+  _setc('v-sc-mach',q.scope_machines!==false); _setc('v-sc-belt',q.scope_belts!==false); _setc('v-sc-struct',q.scope_structure!==false);
+  _setc('v-sc-elec',q.scope_electrical!==false); _setc('v-sc-erec',q.scope_erection!==false); _setc('v-sc-survey',q.scope_survey); _setc('v-sc-spares',q.scope_spares);
+  const bl=q.belt_lengths||{}; _setv('v-bl-feed',bl.feed??''); _setv('v-bl-dis',bl.discharge??''); _setv('v-bl-ret',bl['return']??''); _setv('v-bl-prod',bl.product??'');
+  onPtypeChange(); if(typeof updateProductHint==='function') updateProductHint();
+}
+document.addEventListener('DOMContentLoaded', async ()=>{
+  const id=new URLSearchParams(location.search).get('load'); if(!id)return;
+  const r=await fetch('/api/saved-quotes/'+id); if(!r.ok){setStatus('Saved quote not found.');return}
+  const rec=await r.json(); currentSavedId=rec.id; currentSavedName=rec.name;
+  applyReqToForm(rec.request); history.replaceState(null,'','/'); runQuote();
+});
 function onPtypeChange(){ // VARIANTS_JS
   const t=document.getElementById('f-ptype').value;
   document.getElementById('variant-opts').style.display = t==='full' ? 'none' : 'block';
@@ -640,6 +680,7 @@ function renderQuoteResult(d, req) {
 
   <!-- Download buttons -->
   <div class="btn-row">
+    <button class="btn btn-outline" onclick="saveQuote()">&#128190; Save quote</button>
     <button class="btn btn-green" onclick="downloadXlsx()">⬇ Price Schedule (.xlsx)</button>
     <button class="btn btn-navy" onclick="downloadDocx()">⬇ Offer Letter (.docx)</button>
     <button class="btn btn-outline" onclick="downloadDeepBom()">⬇ Deep BOM (.xlsx)</button>

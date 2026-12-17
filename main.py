@@ -448,8 +448,9 @@ async def quote(req: QuoteRequest, _: dict = Depends(require_login)):
         spec = _make_spec(req)
         q    = build_quotation(spec)
         return _quotation_to_dict(q)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:  # ERRLOG_V1
+        import traceback; traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
 
 
 @app.get("/api/variants/options")  # VARIANTS_V4
@@ -1152,6 +1153,58 @@ import schematic as _schem
 async def schematic_page(_: dict = Depends(require_login)):
     p = STATIC / "schematic.html"
     return p.read_text() if p.exists() else HTMLResponse("<h2>schematic.html not found</h2>", 404)
+
+
+# ---------------- SAVED QUOTES (SAVEDQ_V1) ----------------
+class SaveQuoteRequest(BaseModel):
+    request: dict
+    name: str = ""
+    note: str = ""
+    id: Optional[str] = None
+
+
+@app.get("/saved", response_class=HTMLResponse)
+async def saved_page(_: dict = Depends(require_login)):
+    return (STATIC / "saved_quotes.html").read_text()
+
+
+@app.post("/api/saved-quotes")
+async def save_quote_ep(body: SaveQuoteRequest, user: dict = Depends(require_login)):
+    import saved_quotes as sq
+    try:
+        qr = QuoteRequest(**body.request)
+        d = _quotation_to_dict(build_quotation(_make_spec(qr)))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Cannot save: {type(e).__name__}: {e}")
+    t = d.get("totals", {})
+    summary = {"ref_no": d["spec"].get("ref_no"), "plant_title": d["spec"].get("plant_title") or f"{qr.tph} TPH",
+               "tph": qr.tph, "grand_total_list": t.get("grand_total_list"),
+               "grand_total_best": t.get("grand_total_best"), "warnings": len(d.get("warnings", []))}
+    rec = sq.save(user, body.request, summary, name=body.name, note=body.note, qid=body.id)
+    return {"id": rec["id"], "name": rec["name"], "updated": rec["updated"]}
+
+
+@app.get("/api/saved-quotes")
+async def list_saved_quotes(all: int = 0, user: dict = Depends(require_login)):
+    import saved_quotes as sq
+    return {"quotes": sq.list_all(user, all_users=bool(all))}
+
+
+@app.get("/api/saved-quotes/{qid}")
+async def get_saved_quote(qid: str, user: dict = Depends(require_login)):
+    import saved_quotes as sq
+    rec = sq.get(qid)
+    if not rec or not (rec["owner"] == user["username"] or user.get("role") == "admin"):
+        raise HTTPException(status_code=404, detail="Saved quote not found.")
+    return rec
+
+
+@app.delete("/api/saved-quotes/{qid}")
+async def delete_saved_quote(qid: str, user: dict = Depends(require_login)):
+    import saved_quotes as sq
+    if not sq.delete(user, qid):
+        raise HTTPException(status_code=404, detail="Saved quote not found.")
+    return {"ok": True}
 
 
 @app.get("/method", response_class=HTMLResponse)

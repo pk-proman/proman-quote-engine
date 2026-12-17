@@ -165,7 +165,7 @@ def _build_msand(q, spec):
     # feeders
     nf = spec.n_feeders or auto_feeder_count(tph1)
     fk = select_feeder_key(spec, tph1, nf)
-    f = rc.get_mvf(fk)
+    f = rc.get_mvf(fk) or rc.MVF["100-300"]
     sl = _add(q, sl, f"Mechanical Vibratory Feeder MVF {fk}", nf * n, 3.4,
               f.get("list"), f.get("best"), [f.get("flag")])
     # pre-screen
@@ -175,8 +175,11 @@ def _build_msand(q, spec):
     # final screen
     sk = select_screen_key(spec, tph1 * (1.0 if not spec.closed_circuit else 1.0))
     sc = rc.get_screen(sk)
-    sl = _add(q, sl, f"Vibratory Screen {sk.replace('_', ' ').upper()}", spec.n_screens * n,
-              sc["hp"], sc["list"], sc["best"])
+    if sc:
+        sl = _add(q, sl, f"Vibratory Screen {sk.replace('_', ' ').upper()}", spec.n_screens * n,
+                  sc["hp"], sc["list"], sc["best"])
+    else:
+        q.warnings.append(f"Screen {sk} not in rate card.")
     # metal detector
     md = rc.METAL_DETECTOR
     sl = _add(q, sl, "Metal Detector", spec.n_metal_det * n, 0, md["list"], md["best"])
@@ -256,8 +259,56 @@ def _finish(q, spec, belts, steel_items, elec_key, elec_factor, erec_key, erec_f
     _scope_notes(q, spec)
 
 
+def _norm(x):
+    return "".join(ch for ch in str(x).lower() if ch.isalnum() or ch in "_-x")
+
+
+def _match(raw, table, strip=()):
+    """Return the table key matching raw text (case / prefix / spacing tolerant), else None."""
+    if raw is None or str(raw).strip() == "":
+        return None
+    r = str(raw).strip()
+    if r in table:
+        return r
+    n = _norm(r)
+    for pre in strip:
+        n = n.replace(pre, "")
+    n = n.strip("-_")
+    for k in table:
+        if _norm(k) == n or _norm(k).replace("-", "") == n.replace("-", ""):
+            return k
+    return None
+
+
+def _sanitise(spec, q):
+    """Validate user-typed model overrides; fall back to auto-selection with a warning."""
+    checks = [
+        ("vsi_model",  rc.VSI,    ("vsi", "remco", "remco")),
+        ("screen_key", rc.SCREEN, ("screen",)),
+        ("cone_model", rc.CONE,   ("procone", "cone")),
+        ("feeder_key", rc.MVF,    ("mvf", "feeder")),
+    ]
+    for attr, table, strip in checks:
+        raw = getattr(spec, attr, None)
+        if raw in (None, ""):
+            setattr(spec, attr, None); continue
+        k = _match(raw, table, strip)
+        if k is None:
+            q.warnings.append(f"'{raw}' is not a known {attr.replace('_', ' ')} - auto-selected instead. "
+                              f"Valid: {', '.join(table.keys())}")
+            setattr(spec, attr, None)
+        else:
+            setattr(spec, attr, k)
+    if spec.wsg_size and str(spec.wsg_size) not in rc.WSG:
+        q.warnings.append(f"WSG size '{spec.wsg_size}' not in rate card (valid: {', '.join(rc.WSG)}) - WSG omitted.")
+        spec.wsg_size = None
+    if spec.wsg_config not in ("bare", "with_hopper_conv", "with_thickener"):
+        spec.wsg_config = "bare"
+
+
 def build_variant_quotation(spec) -> Quotation:
     q = Quotation(spec=spec)
+    _sanitise(spec, q)
     pt = spec.plant_type
     if pt == "msand":
         sl, vsi, vsi_key, sk = _build_msand(q, spec)
@@ -276,13 +327,14 @@ def build_variant_quotation(spec) -> Quotation:
     elif pt == "cone_addon":
         sl = 1
         tph1 = spec.tph / spec.lines
-        ck = select_cone_key(spec, tph1); c = rc.get_cone(ck)
+        ck = select_cone_key(spec, tph1); c = rc.get_cone(ck) or rc.get_cone("5010")
         sl = _add(q, sl, f"PROcone-{ck} with Sub-Base Frame", spec.lines, c["hp"] + c.get("aux_hp", 0), c["list"], c["best"])
-        nf = spec.n_feeders or 1; fk = select_feeder_key(spec, tph1, nf); f = rc.get_mvf(fk)
+        nf = spec.n_feeders or 1; fk = select_feeder_key(spec, tph1, nf); f = rc.get_mvf(fk) or rc.MVF["100-300"]
         sl = _add(q, sl, f"Mechanical Vibratory Feeder MVF {fk}", nf * spec.lines, 3.4, f.get("list"), f.get("best"), [f.get("flag")])
         if spec.screen_key:
             s = rc.get_screen(spec.screen_key)
-            sl = _add(q, sl, f"Vibratory Screen {spec.screen_key.replace('_', ' ').upper()}", spec.lines, s["hp"], s["list"], s["best"])
+            if s:
+                sl = _add(q, sl, f"Vibratory Screen {spec.screen_key.replace('_', ' ').upper()}", spec.lines, s["hp"], s["list"], s["best"])
         md = rc.METAL_DETECTOR
         sl = _add(q, sl, "Metal Detector", spec.n_metal_det * spec.lines, 0, md["list"], md["best"])
         mw = _conveyor_width(tph1, "main")
@@ -294,9 +346,12 @@ def build_variant_quotation(spec) -> Quotation:
         sl = 1
         tph1 = spec.tph / spec.lines
         vsi_key = select_vsi_key(spec); vsi = rc.get_vsi(vsi_key)
-        sl = _add(q, sl, f"REMCO {vsi_label(vsi_key)} with IP Protection", spec.n_vsi * spec.lines,
-                  vsi["hp"], vsi.get("list"), vsi.get("best"), [vsi.get("flag")])
-        nf = spec.n_feeders or 1; fk = select_feeder_key(spec, tph1, nf); f = rc.get_mvf(fk)
+        if vsi:
+            sl = _add(q, sl, f"REMCO {vsi_label(vsi_key)} with IP Protection", spec.n_vsi * spec.lines,
+                      vsi["hp"], vsi.get("list"), vsi.get("best"), [vsi.get("flag")])
+        else:
+            q.warnings.append(f"VSI {vsi_key} not in rate card.")
+        nf = spec.n_feeders or 1; fk = select_feeder_key(spec, tph1, nf); f = rc.get_mvf(fk) or rc.MVF["100-300"]
         sl = _add(q, sl, f"Mechanical Vibratory Feeder MVF {fk}", nf * spec.lines, 3.4, f.get("list"), f.get("best"), [f.get("flag")])
         mw = _conveyor_width(tph1, "main")
         belts = [_belt("BC-01", mw, _len(spec, "feed", 14), "feeder_to_vsi"),
@@ -308,7 +363,7 @@ def build_variant_quotation(spec) -> Quotation:
         z = rc.get_sizer(spec.sizer_model) or {"hp": None, "list": None, "best": None,
                                              "flag": f"Sizer {spec.sizer_model}: not in rate card"}
         sl = _add(q, sl, f"PRO Sizer {spec.sizer_model}", spec.lines, z.get("hp") or 0, z["list"], z["best"], [z.get("flag")])
-        nf = spec.n_feeders or 1; fk = select_feeder_key(spec, spec.tph / spec.lines, nf); f = rc.get_mvf(fk)
+        nf = spec.n_feeders or 1; fk = select_feeder_key(spec, spec.tph / spec.lines, nf); f = rc.get_mvf(fk) or rc.MVF["100-300"]
         sl = _add(q, sl, f"Mechanical Vibratory Feeder MVF {fk}", nf * spec.lines, 3.4, f.get("list"), f.get("best"), [f.get("flag")])
         mw = _conveyor_width(spec.tph / spec.lines, "main")
         belts = [_belt("BC-01", mw, _len(spec, "feed", 12), "feeder_to_sizer"),
@@ -321,7 +376,7 @@ def build_variant_quotation(spec) -> Quotation:
             q.warnings.append("Washing package needs a WSG size (40 / 70 / 120 / 170).")
         else:
             sl = _wsg_item(q, sl, spec)
-        nf = spec.n_feeders or 1; fk = select_feeder_key(spec, spec.tph / spec.lines, nf); f = rc.get_mvf(fk)
+        nf = spec.n_feeders or 1; fk = select_feeder_key(spec, spec.tph / spec.lines, nf); f = rc.get_mvf(fk) or rc.MVF["100-300"]
         sl = _add(q, sl, f"Mechanical Vibratory Feeder MVF {fk}", nf * spec.lines, 3.4, f.get("list"), f.get("best"), [f.get("flag")])
         pw = _conveyor_width(spec.tph / spec.lines, "product")
         belts = [_belt("BC-01", pw, _len(spec, "feed", 12), "feeder_to_wsg"),

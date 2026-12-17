@@ -11,3 +11,6 @@ engine/users.json
 /tmp/
 *.tmp
 .DS_Store
+
+# Saved quotes (user data)
+saved_quotes/

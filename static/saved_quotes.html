@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saved quotes - PROMAN Quote Engine</title>
+<style>
+:root{--navy:#1F3864;--muted:#6b7a90;--border:#d9e0ea}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f4f6fa;color:#1c2a3f}
+header{background:var(--navy);color:#fff;padding:10px 18px;display:flex;align-items:center;gap:14px}
+header h1{font-size:16px;margin:0}header a{color:#fff;text-decoration:none;font-size:12px}
+main{max-width:1100px;margin:18px auto;padding:0 14px}
+.bar{display:flex;gap:10px;margin-bottom:12px;align-items:center}
+input[type=search]{flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--border);border-radius:6px;overflow:hidden;font-size:13px}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:#eef2f8;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy)}
+td.n{text-align:right;white-space:nowrap}
+button,a.btn{background:#fff;border:1px solid var(--border);border-radius:5px;padding:5px 9px;font-size:12px;cursor:pointer;color:var(--navy);text-decoration:none;display:inline-block}
+button.primary,a.primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+button.del{color:#b3261e}
+.empty{padding:40px;text-align:center;color:var(--muted);background:#fff;border:1px solid var(--border);border-radius:6px}
+.sub{color:var(--muted);font-size:11px}
+</style></head><body>
+<header><h1>Saved quotes</h1><span style="margin-left:auto;display:flex;gap:14px"><a href="/">&larr; New quote</a>
+<a href="#" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location='/login');return false">Logout</a></span></header>
+<main>
+<div class="bar"><input type="search" id="q" placeholder="Search by client, reference or note" oninput="render()">
+<label id="allwrap" style="display:none;font-size:12px"><input type="checkbox" id="all" onchange="load()"> Show all users</label></div>
+<div id="out"></div></main>
+<script>
+let rows=[];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function load(){
+  const all=document.getElementById('all').checked?'?all=1':'';
+  const r=await fetch('/api/saved-quotes'+all); if(!r.ok){document.getElementById('out').innerHTML='<div class="empty">Could not load saved quotes.</div>';return}
+  rows=(await r.json()).quotes; render();
+}
+function render(){
+  const t=document.getElementById('q').value.toLowerCase();
+  const list=rows.filter(x=>!t||JSON.stringify([x.name,x.note,x.summary,x.owner]).toLowerCase().includes(t));
+  if(!list.length){document.getElementById('out').innerHTML='<div class="empty">'+(rows.length?'No quotes match your search.':'No saved quotes yet. Generate a quote and click <b>Save quote</b>.')+'</div>';return}
+  document.getElementById('out').innerHTML='<table><thead><tr><th>Client / name</th><th>Plant</th><th class="n">List (₹ L)</th><th class="n">Best (₹ L)</th><th>Saved</th><th></th></tr></thead><tbody>'+
+  list.map(x=>{const s=x.summary||{};return `<tr><td><b>${esc(x.name)}</b><div class="sub">${esc(s.ref_no||'')} ${x.note?'· '+esc(x.note):''}</div>${x.owner?'<div class="sub">by '+esc(x.owner)+'</div>':''}</td>
+  <td>${esc(s.plant_title||'')}</td><td class="n">${s.grand_total_list??''}</td><td class="n">${s.grand_total_best??''}</td><td>${esc((x.updated||'').replace('T',' '))}</td>
+  <td class="n"><a class="btn primary" href="/?load=${x.id}">Open</a> <button onclick="dl('${x.id}','xlsx')">Excel</button> <button onclick="dl('${x.id}','docx')">Word</button> <button class="del" onclick="del('${x.id}')">Delete</button></td></tr>`}).join('')+'</tbody></table>';
+}
+async function dl(id,kind){
+  const g=await fetch('/api/saved-quotes/'+id); if(!g.ok)return; const rec=await g.json();
+  const r=await fetch('/api/quote/download/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rec.request)});
+  if(!r.ok){alert('Could not generate file.');return}
+  const b=await r.blob(),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(rec.name||'quote').replace(/[^\w-]+/g,'_')+(kind==='xlsx'?'_PriceSchedule.xlsx':'_OfferLetter.docx');a.click();URL.revokeObjectURL(a.href);
+}
+async function del(id){ if(!confirm('Delete this saved quote? This cannot be undone.'))return; await fetch('/api/saved-quotes/'+id,{method:'DELETE'}); load(); }
+fetch('/api/auth/me').then(r=>r.ok?r.json():null).then(u=>{if(u&&u.role==='admin')document.getElementById('allwrap').style.display=''}).catch(()=>{});
+load();
+</script></body></html>
